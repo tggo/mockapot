@@ -1,0 +1,231 @@
+// Package stub reads and writes WireMock-format mapping files and matches
+// requests against them. Only the commonly used subset of the format is
+// supported: method, url / urlPath / urlPattern / urlPathPattern, equalTo
+// header and query matchers, and a response with status, headers, body,
+// jsonBody or bodyFileName.
+package stub
+
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Matcher is a WireMock value matcher. Only equalTo, contains and matches are
+// supported.
+type Matcher struct {
+	EqualTo  *string `json:"equalTo,omitempty"`
+	Contains *string `json:"contains,omitempty"`
+	Matches  *string `json:"matches,omitempty"`
+}
+
+func (m Matcher) ok(v string) bool {
+	switch {
+	case m.EqualTo != nil:
+		return v == *m.EqualTo
+	case m.Contains != nil:
+		return strings.Contains(v, *m.Contains)
+	case m.Matches != nil:
+		re, err := regexp.Compile("^(?:" + *m.Matches + ")$")
+		return err == nil && re.MatchString(v)
+	}
+	return true
+}
+
+type Request struct {
+	Method          string             `json:"method,omitempty"`
+	URL             string             `json:"url,omitempty"`            // path + query, exact
+	URLPath         string             `json:"urlPath,omitempty"`        // path only, exact
+	URLPattern      string             `json:"urlPattern,omitempty"`     // path + query, regex
+	URLPathPattern  string             `json:"urlPathPattern,omitempty"` // path only, regex
+	Headers         map[string]Matcher `json:"headers,omitempty"`
+	QueryParameters map[string]Matcher `json:"queryParameters,omitempty"`
+}
+
+type Response struct {
+	Status       int               `json:"status"`
+	Headers      map[string]string `json:"headers,omitempty"`
+	Body         string            `json:"body,omitempty"`
+	JSONBody     json.RawMessage   `json:"jsonBody,omitempty"`
+	BodyFileName string            `json:"bodyFileName,omitempty"`
+}
+
+type Mapping struct {
+	ID       string   `json:"id,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Priority int      `json:"priority,omitempty"` // lower wins, WireMock default 5
+	Request  Request  `json:"request"`
+	Response Response `json:"response"`
+
+	file string // where it was loaded from, for logs
+}
+
+// Store holds the mappings of one mocks directory (mappings/ + __files/).
+type Store struct {
+	dir string
+	mu  sync.RWMutex
+	all []*Mapping
+}
+
+func Open(dir string) (*Store, error) {
+	s := &Store{dir: dir}
+	return s, s.Reload()
+}
+
+// Reload reads every mappings/*.json file again. A file may hold one mapping
+// or WireMock's {"mappings": [...]} form.
+func (s *Store) Reload() error {
+	files, _ := filepath.Glob(filepath.Join(s.dir, "mappings", "*.json"))
+	var all []*Mapping
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		var many struct {
+			Mappings []*Mapping `json:"mappings"`
+		}
+		if json.Unmarshal(raw, &many) == nil && len(many.Mappings) > 0 {
+			for _, m := range many.Mappings {
+				m.file = f
+			}
+			all = append(all, many.Mappings...)
+			continue
+		}
+		var one Mapping
+		if err := json.Unmarshal(raw, &one); err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		one.file = f
+		all = append(all, &one)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return prio(all[i]) < prio(all[j]) })
+	s.mu.Lock()
+	s.all = all
+	s.mu.Unlock()
+	return nil
+}
+
+func prio(m *Mapping) int {
+	if m.Priority == 0 {
+		return 5
+	}
+	return m.Priority
+}
+
+func (s *Store) Len() int { s.mu.RLock(); defer s.mu.RUnlock(); return len(s.all) }
+
+// Find returns the first mapping matching r, or nil.
+func (s *Store) Find(r *http.Request) *Mapping {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, m := range s.all {
+		if matches(m.Request, r) {
+			return m
+		}
+	}
+	return nil
+}
+
+func matches(q Request, r *http.Request) bool {
+	if q.Method != "" && q.Method != "ANY" && !strings.EqualFold(q.Method, r.Method) {
+		return false
+	}
+	full := r.URL.RequestURI()
+	switch {
+	case q.URL != "" && q.URL != full:
+		return false
+	case q.URLPath != "" && q.URLPath != r.URL.Path:
+		return false
+	case q.URLPattern != "" && !Matcher{Matches: &q.URLPattern}.ok(full):
+		return false
+	case q.URLPathPattern != "" && !Matcher{Matches: &q.URLPathPattern}.ok(r.URL.Path):
+		return false
+	}
+	for k, m := range q.Headers {
+		if !m.ok(r.Header.Get(k)) {
+			return false
+		}
+	}
+	for k, m := range q.QueryParameters {
+		if !r.URL.Query().Has(k) || !m.ok(r.URL.Query().Get(k)) {
+			return false
+		}
+	}
+	return true
+}
+
+// Write sends the mapping's response.
+func (s *Store) Write(w http.ResponseWriter, m *Mapping) error {
+	body := []byte(m.Response.Body)
+	switch {
+	case len(m.Response.JSONBody) > 0:
+		body = m.Response.JSONBody
+		if w.Header().Get("Content-Type") == "" && m.Response.Headers["Content-Type"] == "" {
+			w.Header().Set("Content-Type", "application/json")
+		}
+	case m.Response.BodyFileName != "":
+		b, err := os.ReadFile(filepath.Join(s.dir, "__files", filepath.Clean("/"+m.Response.BodyFileName)))
+		if err != nil {
+			return err
+		}
+		body = b
+	}
+	for k, v := range m.Response.Headers {
+		w.Header().Set(k, v)
+	}
+	status := m.Response.Status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.WriteHeader(status)
+	_, err := w.Write(body)
+	return err
+}
+
+// Save writes m as a new file under mappings/ (prefix names its origin, e.g.
+// "llm" or "rec") and adds it to the store, so the next identical request is
+// answered from it.
+func (s *Store) Save(prefix string, m *Mapping) (string, error) {
+	key := m.Request.Method + " " + m.Request.URL + m.Request.URLPath
+	h := sha1.Sum([]byte(key))
+	m.ID = hex.EncodeToString(h[:8])
+	name := fmt.Sprintf("%s-%s-%s.json", prefix, slug(m.Request.Method+m.Request.URL+m.Request.URLPath), m.ID)
+	path := filepath.Join(s.dir, "mappings", name)
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, append(raw, '\n'), 0o644); err != nil {
+		return "", err
+	}
+	m.file = path
+	s.mu.Lock()
+	s.all = append(s.all, m)
+	sort.SliceStable(s.all, func(i, j int) bool { return prio(s.all[i]) < prio(s.all[j]) })
+	s.mu.Unlock()
+	return path, nil
+}
+
+func (m *Mapping) File() string { return m.file }
+
+var nonWord = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+
+func slug(s string) string {
+	s = strings.Trim(nonWord.ReplaceAllString(strings.ToLower(s), "-"), "-")
+	if len(s) > 60 {
+		s = s[:60]
+	}
+	return s
+}

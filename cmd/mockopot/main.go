@@ -1,0 +1,82 @@
+// mockopot — a local mock server: WireMock stubs + OpenAPI specs + LLM fallback.
+//
+//	mockopot -dir mocks                                 # stubs + every spec in mocks/specs
+//	mockopot -dir mocks -llm                            # + Haiku invents what is missing
+//	mockopot -dir mocks -record https://api.github.com  # proxy the real API, save stubs
+package main
+
+import (
+	"bufio"
+	"flag"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/tggo/mockopot/internal/llm"
+	"github.com/tggo/mockopot/internal/oas"
+	"github.com/tggo/mockopot/internal/server"
+	"github.com/tggo/mockopot/internal/stub"
+)
+
+func main() {
+	addr := flag.String("addr", ":8080", "listen address")
+	dir := flag.String("dir", "mocks", "mocks dir: mappings/, __files/, specs/")
+	useLLM := flag.Bool("llm", false, "invent unknown responses with the LLM (needs CERBER_URL, CERBER_API_KEY)")
+	model := flag.String("model", "claude-haiku-5-5", "LLM model on cerber")
+	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
+	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs")
+	flag.Parse()
+	loadDotEnv(".env")
+
+	stubs, err := stub.Open(*dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := &server.Server{Stubs: stubs, LLMHint: *hint}
+
+	files, _ := filepath.Glob(filepath.Join(*dir, "specs", "*"))
+	for _, f := range files {
+		if ext := strings.ToLower(filepath.Ext(f)); ext != ".yaml" && ext != ".yml" && ext != ".json" {
+			continue
+		}
+		sp, err := oas.Load(f)
+		if err != nil {
+			log.Fatal(err)
+		}
+		srv.Specs = append(srv.Specs, sp)
+	}
+	if *useLLM {
+		u, k := os.Getenv("CERBER_URL"), os.Getenv("CERBER_API_KEY")
+		if u == "" || k == "" {
+			log.Fatal("-llm needs CERBER_URL and CERBER_API_KEY (env or .env)")
+		}
+		srv.LLM = llm.New(u, k, *model)
+	}
+	if *record != "" {
+		if srv.Target, err = url.Parse(*record); err != nil {
+			log.Fatal(err)
+		}
+	}
+	log.Printf("mockopot on %s: %d mappings, %d specs, llm=%v, record=%q", *addr, stubs.Len(), len(srv.Specs), *useLLM, *record)
+	log.Fatal(http.ListenAndServe(*addr, srv))
+}
+
+// loadDotEnv sets KEY=VALUE lines from path unless already set in the env.
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
+		if !ok || strings.HasPrefix(k, "#") || os.Getenv(k) != "" {
+			continue
+		}
+		os.Setenv(k, strings.Trim(v, `"'`))
+	}
+}
