@@ -1,21 +1,19 @@
 // Package server answers each request from the first source that can:
 //
 //  1. a stub (WireMock mapping file)            — hand-written or recorded
-//  2. an OpenAPI operation, if Mode is "spec"   — example / schema data
-//  3. the LLM (Haiku via cerber), if enabled    — invented, then SAVED as a stub
-//  4. 404 with a JSON explanation
+//  2. record mode (Target set): proxy the real API, save the answer as a stub
+//  3. the LLM (Haiku via cerber), if on         — invented, then SAVED as a stub
+//  4. an OpenAPI operation                      — example / schema data
+//  5. 404 with a JSON explanation
 //
-// With an OpenAPI match and the LLM enabled, the LLM answers instead of the
-// schema generator, but is handed the schema so its body still fits it.
-//
-// In record mode (Target set) unmatched requests are proxied to the real API
-// and the answer is saved as a stub instead.
+// With an OpenAPI match and the LLM on, the LLM answers but is handed the
+// schema so its body still fits it. Every request goes to the journal.
+// /__admin/* is the control API (admin.go), /__ui/ the dashboard.
 package server
 
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -23,7 +21,9 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/tggo/mockopot/internal/journal"
 	"github.com/tggo/mockopot/internal/llm"
 	"github.com/tggo/mockopot/internal/oas"
 	"github.com/tggo/mockopot/internal/stub"
@@ -32,50 +32,103 @@ import (
 type Server struct {
 	Stubs   *stub.Store
 	Specs   []*oas.Spec
-	LLM     *llm.Client // nil = off
-	LLMHint string
-	Target  *url.URL // non-nil = record mode
+	LLM     *llm.Client // nil = not configured (no key)
+	Target  *url.URL    // non-nil = record mode
+	Journal *journal.Journal
+
+	cfgMu   sync.RWMutex
+	llmOn   bool
+	llmHint string
 
 	llmMu sync.Mutex // one LLM call at a time: identical requests wait and hit the saved stub
+	start time.Time
+	admin http.Handler
+}
+
+// Init must be called once before serving.
+func (s *Server) Init(llmOn bool, hint string) {
+	s.llmOn, s.llmHint = llmOn && s.LLM != nil, hint
+	s.start = time.Now()
+	if s.Journal == nil {
+		s.Journal, _ = journal.New(500, "")
+	}
+	s.admin = s.adminRoutes()
+}
+
+// outcome is what a handler reports about how it answered.
+type outcome struct {
+	source, mapping, detail string
+	llmMS                   float64
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/__admin/reload" {
-		if err := s.Stubs.Reload(); err != nil {
-			http.Error(w, err.Error(), 500)
-			return
-		}
-		fmt.Fprintf(w, "%d mappings\n", s.Stubs.Len())
+	if strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") {
+		s.admin.ServeHTTP(w, r)
 		return
 	}
+	if r.URL.Path == "/favicon.ico" { // browsers ask for it; never worth an LLM call
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	start := time.Now()
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+	out := &outcome{}
 
+	s.answer(rec, r, body, out)
+
+	e := &journal.Entry{
+		Time: start, Method: r.Method, URI: r.URL.RequestURI(), Host: r.Host, Remote: r.RemoteAddr,
+		ReqHeaders: r.Header, ReqBody: clip(body),
+		Source: out.source, Mapping: out.mapping, Detail: out.detail,
+		Status: rec.status, RespHeaders: w.Header(), RespBody: clip(rec.body.Bytes()),
+		Truncated:  len(body) > journal.MaxBody || rec.body.Len() > journal.MaxBody,
+		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS,
+	}
+	s.Journal.Add(e)
+	log.Printf("%-4s %d %s %s %.0fms %s %s", e.Source, e.Status, e.Method, e.URI, e.DurationMS, e.Mapping, e.Detail)
+}
+
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
 	if m := s.Stubs.Find(r); m != nil {
-		s.log(r, "stub", m.File())
+		out.source, out.mapping = "stub", baseName(m.File())
 		if err := s.Stubs.Write(w, m); err != nil {
+			out.source, out.detail = "error", err.Error()
 			http.Error(w, err.Error(), 500)
 		}
 		return
 	}
 	if s.Target != nil {
-		s.record(w, r, body)
+		s.record(w, r, out)
 		return
 	}
 	match := s.findSpec(r)
-	if s.LLM != nil {
-		s.fromLLM(w, r, body, match)
+	// An example written into the spec is the author's intent: it beats the LLM.
+	if match != nil && match.Example != nil {
+		s.fromSpec(w, r, match, out)
+		return
+	}
+	if on, _ := s.Config(); on {
+		s.fromLLM(w, r, body, match, out)
 		return
 	}
 	if match != nil {
-		s.fromSpec(w, r, match)
+		s.fromSpec(w, r, match, out)
 		return
 	}
-	s.log(r, "miss", "")
+	out.source = "miss"
 	writeJSON(w, http.StatusNotFound, map[string]string{
 		"mockopot": "no stub, no OpenAPI operation, LLM off",
 		"request":  r.Method + " " + r.URL.RequestURI(),
 	})
+}
+
+// Config returns whether the LLM is on and its hint.
+func (s *Server) Config() (bool, string) {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return s.llmOn, s.llmHint
 }
 
 func (s *Server) findSpec(r *http.Request) *oas.Match {
@@ -87,10 +140,14 @@ func (s *Server) findSpec(r *http.Request) *oas.Match {
 	return nil
 }
 
-func (s *Server) fromSpec(w http.ResponseWriter, r *http.Request, m *oas.Match) {
-	s.log(r, "spec", m.Spec.Name+" "+m.Path)
+func (s *Server) fromSpec(w http.ResponseWriter, r *http.Request, m *oas.Match, out *outcome) {
+	if out.source == "" {
+		out.source = "spec"
+	}
+	out.detail = strings.TrimSpace(out.detail + " " + m.Spec.Name + " " + m.Path)
 	b, err := m.Body(r)
 	if err != nil {
+		out.source = "error"
 		http.Error(w, err.Error(), 500)
 		return
 	}
@@ -103,16 +160,17 @@ func (s *Server) fromSpec(w http.ResponseWriter, r *http.Request, m *oas.Match) 
 	w.Write(b)
 }
 
-func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, match *oas.Match) {
+func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, match *oas.Match, out *outcome) {
 	s.llmMu.Lock()
 	defer s.llmMu.Unlock()
 	// Another request may have created the stub while we waited.
 	if m := s.Stubs.Find(r); m != nil {
-		s.log(r, "stub", m.File())
+		out.source, out.mapping = "stub", baseName(m.File())
 		s.Stubs.Write(w, m)
 		return
 	}
-	in := llm.Input{Method: r.Method, URI: r.URL.RequestURI(), Body: string(body), Hint: s.LLMHint,
+	_, hint := s.Config()
+	in := llm.Input{Method: r.Method, URI: r.URL.RequestURI(), Body: string(body), Hint: hint,
 		Headers: map[string]string{"Host": r.Host}}
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		in.Headers["Content-Type"] = ct
@@ -120,38 +178,57 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 	if match != nil && match.Schema != nil {
 		sch, _ := json.Marshal(match.Schema)
 		in.Schema = string(sch)
+		out.detail = "schema " + match.Spec.Name + " " + match.Path
 	}
-	out, err := s.LLM.Respond(r.Context(), in)
+	if match != nil {
+		in.Status = match.Status
+	}
+	t := time.Now()
+	res, err := s.LLM.Respond(r.Context(), in)
+	out.llmMS = ms(time.Since(t))
 	if err != nil {
-		log.Printf("llm: %v", err)
+		out.detail = "llm failed: " + err.Error()
 		if match != nil { // the spec can still answer
-			s.fromSpec(w, r, match)
+			out.source = "spec"
+			s.fromSpec(w, r, match, out)
 			return
 		}
+		out.source = "error"
 		writeJSON(w, http.StatusBadGateway, map[string]string{"mockopot": "llm failed: " + err.Error()})
 		return
 	}
 	m := &stub.Mapping{
 		Name:     "llm " + r.Method + " " + r.URL.RequestURI(),
 		Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI()},
-		Response: stub.Response{Status: out.Status, Headers: out.Headers},
+		Response: stub.Response{Status: res.Status, Headers: res.Headers},
 	}
-	if len(out.Body) > 0 && string(out.Body) != "null" {
-		m.Response.JSONBody = out.Body
+	if len(res.Body) > 0 && string(res.Body) != "null" {
+		m.Response.JSONBody = res.Body
+	}
+	out.source = "llm"
+	if res.Status >= 500 { // a made-up server error is not worth freezing
+		out.detail = strings.TrimSpace(out.detail + " (5xx not saved)")
+		s.Stubs.Write(w, m)
+		return
 	}
 	path, err := s.Stubs.Save("llm", m)
 	if err != nil {
-		log.Printf("save: %v", err)
+		out.detail = strings.TrimSpace(out.detail + " save failed: " + err.Error())
 	}
-	s.log(r, "llm", path)
+	out.mapping = baseName(path)
 	s.Stubs.Write(w, m)
 }
 
 // record proxies to the real API and saves the answer as a stub.
-func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte) {
+func (s *Server) record(w http.ResponseWriter, r *http.Request, out *outcome) {
+	out.source, out.detail = "rec", s.Target.String()
 	rp := httputil.NewSingleHostReverseProxy(s.Target)
 	base := rp.Director
 	rp.Director = func(q *http.Request) { base(q); q.Host = s.Target.Host; q.Header.Del("Accept-Encoding") }
+	rp.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		out.source, out.detail = "error", "proxy: "+err.Error()
+		writeJSON(w, http.StatusBadGateway, map[string]string{"mockopot": out.detail})
+	}
 	rp.ModifyResponse = func(resp *http.Response) error {
 		b, err := io.ReadAll(resp.Body)
 		if err != nil {
@@ -173,20 +250,54 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		path, err := s.Stubs.Save("rec", m)
 		if err != nil {
-			log.Printf("save: %v", err)
+			out.detail += " save failed: " + err.Error()
 		}
-		s.log(r, "rec", path)
+		out.mapping = baseName(path)
 		return nil
 	}
 	rp.ServeHTTP(w, r)
 }
 
-func (s *Server) log(r *http.Request, src, detail string) {
-	log.Printf("%-4s %s %s  %s", src, r.Method, r.URL.RequestURI(), detail)
+// recorder passes the response through and keeps a copy for the journal.
+type recorder struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
 }
+
+func (r *recorder) WriteHeader(code int) { r.status = code; r.ResponseWriter.WriteHeader(code) }
+func (r *recorder) Write(b []byte) (int, error) {
+	if room := journal.MaxBody + 1 - r.body.Len(); room > 0 {
+		r.body.Write(b[:min(len(b), room)])
+	}
+	return r.ResponseWriter.Write(b)
+}
+func (r *recorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func clip(b []byte) string {
+	if len(b) > journal.MaxBody {
+		b = b[:journal.MaxBody]
+	}
+	return string(b)
+}
+
+func baseName(p string) string {
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.Encode(v)
 }

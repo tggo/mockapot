@@ -1,0 +1,139 @@
+// Package journal keeps a detailed record of every request the mock served:
+// the last N in memory (for the dashboard and the admin API) and all of them
+// appended to a JSONL file. Subscribers get each entry live (SSE).
+package journal
+
+import (
+	"encoding/json"
+	"os"
+	"sync"
+	"time"
+)
+
+// Entry is one request/response pair.
+type Entry struct {
+	ID         int64               `json:"id"`
+	Time       time.Time           `json:"time"`
+	Method     string              `json:"method"`
+	URI        string              `json:"uri"`
+	Host       string              `json:"host"`
+	Remote     string              `json:"remote"`
+	ReqHeaders map[string][]string `json:"reqHeaders"`
+	ReqBody    string              `json:"reqBody,omitempty"`
+
+	Source  string `json:"source"`            // stub | spec | llm | rec | miss | error
+	Mapping string `json:"mapping,omitempty"` // stub file that answered or was created
+	Detail  string `json:"detail,omitempty"`  // spec operation, LLM error, ...
+
+	Status      int                 `json:"status"`
+	RespHeaders map[string][]string `json:"respHeaders"`
+	RespBody    string              `json:"respBody,omitempty"`
+	Truncated   bool                `json:"truncated,omitempty"`
+	DurationMS  float64             `json:"durationMs"`
+	LLMMS       float64             `json:"llmMs,omitempty"`
+}
+
+// MaxBody caps stored bodies; the client still gets the full body.
+const MaxBody = 64 << 10
+
+type Journal struct {
+	mu     sync.Mutex
+	next   int64
+	ring   []*Entry
+	size   int
+	file   *os.File
+	subs   map[chan *Entry]struct{}
+	counts map[string]int
+}
+
+// New keeps the last size entries and appends every entry to path ("" = no file).
+func New(size int, path string) (*Journal, error) {
+	j := &Journal{size: size, subs: map[chan *Entry]struct{}{}, counts: map[string]int{}}
+	if path != "" {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return nil, err
+		}
+		j.file = f
+	}
+	return j, nil
+}
+
+// Add stores e (assigning its ID) and sends it to subscribers.
+func (j *Journal) Add(e *Entry) {
+	j.mu.Lock()
+	j.next++
+	e.ID = j.next
+	j.ring = append(j.ring, e)
+	if len(j.ring) > j.size {
+		j.ring = j.ring[len(j.ring)-j.size:]
+	}
+	j.counts[e.Source]++
+	if j.file != nil {
+		b, _ := json.Marshal(e)
+		j.file.Write(append(b, '\n'))
+	}
+	for ch := range j.subs {
+		select {
+		case ch <- e:
+		default: // a slow viewer misses entries rather than blocking the mock
+		}
+	}
+	j.mu.Unlock()
+}
+
+// List returns entries newest first, filtered by source ("" = all), at most limit.
+func (j *Journal) List(source string, limit int) []*Entry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := []*Entry{}
+	for i := len(j.ring) - 1; i >= 0 && len(out) < limit; i-- {
+		if source == "" || j.ring[i].Source == source {
+			out = append(out, j.ring[i])
+		}
+	}
+	return out
+}
+
+func (j *Journal) Get(id int64) *Entry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, e := range j.ring {
+		if e.ID == id {
+			return e
+		}
+	}
+	return nil
+}
+
+// Counts returns requests per source since start (or the last Clear).
+func (j *Journal) Counts() map[string]int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := make(map[string]int, len(j.counts))
+	for k, v := range j.counts {
+		out[k] = v
+	}
+	return out
+}
+
+// Clear empties the in-memory list and counters (the JSONL file is kept).
+func (j *Journal) Clear() {
+	j.mu.Lock()
+	j.ring, j.counts = nil, map[string]int{}
+	j.mu.Unlock()
+}
+
+func (j *Journal) Subscribe() chan *Entry {
+	ch := make(chan *Entry, 64)
+	j.mu.Lock()
+	j.subs[ch] = struct{}{}
+	j.mu.Unlock()
+	return ch
+}
+
+func (j *Journal) Unsubscribe(ch chan *Entry) {
+	j.mu.Lock()
+	delete(j.subs, ch)
+	j.mu.Unlock()
+}

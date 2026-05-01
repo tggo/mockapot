@@ -38,6 +38,7 @@ type Input struct {
 	Body        string
 	Schema      string // response JSON schema from the spec, if any
 	Hint        string // free text: what API this is (from -llm-hint)
+	Status      int    // status the spec documents for this operation, 0 = unknown
 }
 
 // Output is the invented response.
@@ -54,6 +55,9 @@ Rules:
 - If a response schema is given, the body MUST follow it exactly (field names, types, required fields).
 - If the request looks like a well-known public API (Google, GitHub, Stripe, Slack...), copy its real response shape.
 - Invent realistic, internally consistent data (ids from the URL, plausible names, ISO dates). No lorem ipsum.
+- This mock serves local development: assume every request is valid and answer with SUCCESS.
+  Return 4xx only when the request is plainly impossible (e.g. unparseable JSON body), never for missing optional or "required" fields.
+- If a status is given, use exactly that status.
 - Writes (POST/PUT/PATCH) echo the sent fields back with server fields added (id, createdAt). DELETE → 204 with body null.`
 
 func (c *Client) Respond(ctx context.Context, in Input) (*Output, error) {
@@ -67,6 +71,9 @@ func (c *Client) Respond(ctx context.Context, in Input) (*Output, error) {
 	}
 	if in.Schema != "" {
 		fmt.Fprintf(&user, "\nResponse JSON schema:\n%s\n", in.Schema)
+	}
+	if in.Status != 0 {
+		fmt.Fprintf(&user, "\nStatus: %d\n", in.Status)
 	}
 	if in.Hint != "" {
 		fmt.Fprintf(&user, "\nAbout this API: %s\n", in.Hint)

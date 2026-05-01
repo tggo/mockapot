@@ -6,6 +6,7 @@
 package stub
 
 import (
+	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -168,7 +169,13 @@ func (s *Store) Write(w http.ResponseWriter, m *Mapping) error {
 	body := []byte(m.Response.Body)
 	switch {
 	case len(m.Response.JSONBody) > 0:
-		body = m.Response.JSONBody
+		// The file's own indentation leaks into a RawMessage; send it compact.
+		var buf bytes.Buffer
+		if json.Compact(&buf, m.Response.JSONBody) == nil {
+			body = buf.Bytes()
+		} else {
+			body = m.Response.JSONBody
+		}
 		if w.Header().Get("Content-Type") == "" && m.Response.Headers["Content-Type"] == "" {
 			w.Header().Set("Content-Type", "application/json")
 		}
@@ -195,8 +202,8 @@ func (s *Store) Write(w http.ResponseWriter, m *Mapping) error {
 // "llm" or "rec") and adds it to the store, so the next identical request is
 // answered from it.
 func (s *Store) Save(prefix string, m *Mapping) (string, error) {
-	key := m.Request.Method + " " + m.Request.URL + m.Request.URLPath
-	h := sha1.Sum([]byte(key))
+	key, _ := json.Marshal(m.Request) // same request matcher → same file (overwrite)
+	h := sha1.Sum(key)
 	m.ID = hex.EncodeToString(h[:8])
 	name := fmt.Sprintf("%s-%s-%s.json", prefix, slug(m.Request.Method+m.Request.URL+m.Request.URLPath), m.ID)
 	path := filepath.Join(s.dir, "mappings", name)
@@ -211,14 +218,52 @@ func (s *Store) Save(prefix string, m *Mapping) (string, error) {
 		return "", err
 	}
 	m.file = path
-	s.mu.Lock()
-	s.all = append(s.all, m)
-	sort.SliceStable(s.all, func(i, j int) bool { return prio(s.all[i]) < prio(s.all[j]) })
-	s.mu.Unlock()
-	return path, nil
+	// Re-read rather than append: the same matcher overwrites its old file.
+	return path, s.Reload()
 }
 
 func (m *Mapping) File() string { return m.file }
+
+// Info is a mapping as the admin API lists it.
+type Info struct {
+	File    string   `json:"file"` // name under mappings/, the id for Delete
+	Mapping *Mapping `json:"mapping"`
+}
+
+// List returns all mappings in match order.
+func (s *Store) List() []Info {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Info, len(s.all))
+	for i, m := range s.all {
+		out[i] = Info{File: filepath.Base(m.file), Mapping: m}
+	}
+	return out
+}
+
+// Delete removes mappings/<name> from disk and from the store.
+func (s *Store) Delete(name string) error {
+	if name != filepath.Base(name) || !strings.HasSuffix(name, ".json") {
+		return fmt.Errorf("bad mapping file name %q", name)
+	}
+	if err := os.Remove(filepath.Join(s.dir, "mappings", name)); err != nil {
+		return err
+	}
+	return s.Reload()
+}
+
+// Add validates raw as one WireMock mapping and saves it under mappings/.
+func (s *Store) Add(prefix string, raw []byte) (string, error) {
+	var m Mapping
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return "", err
+	}
+	if m.Request.Method == "" && m.Request.URL == "" && m.Request.URLPath == "" &&
+		m.Request.URLPattern == "" && m.Request.URLPathPattern == "" {
+		return "", fmt.Errorf("mapping needs request.method or a url matcher")
+	}
+	return s.Save(prefix, &m)
+}
 
 var nonWord = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 

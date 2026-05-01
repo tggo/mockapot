@@ -80,6 +80,7 @@ func setup(t *testing.T) *Server {
 		must(t, err)
 		s.Specs = append(s.Specs, sp)
 	}
+	s.Init(false, "")
 	return s
 }
 
@@ -93,7 +94,7 @@ func get(s *Server, path string) *httptest.ResponseRecorder {
 func TestStubWins(t *testing.T) {
 	s := setup(t)
 	w := get(s, "/users/1")
-	if w.Code != 200 || w.Body.String() != `{"id": 1, "name": "stub user"}` {
+	if w.Code != 200 || w.Body.String() != `{"id":1,"name":"stub user"}` {
 		t.Fatalf("got %d %q", w.Code, w.Body.String())
 	}
 	if w := get(s, "/v1/pets/9"); w.Code != 404 || w.Body.String() != "gone" {

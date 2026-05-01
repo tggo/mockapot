@@ -4,8 +4,11 @@ Local mock server for running a service in isolation. One Go binary; each reques
 
 1. **Stub**: WireMock-format files in `mocks/mappings/*.json` (+ `mocks/__files/`). Hand-written, recorded or LLM-made.
 2. **OpenAPI**: every spec in `mocks/specs/` (OpenAPI 3 or Swagger 2). Uses the spec example, else data generated from the schema (seeded by URL, so it's stable).
-3. **LLM** (`-llm`): Claude Haiku via cerber invents the response (following the spec schema when there is one) and **saves it as a stub**, so the next identical request is instant and deterministic. Edit or delete the file to change it.
-4. 404 with a JSON explanation.
+3. **OpenAPI example**: an explicit `example` in the spec beats the LLM.
+4. **LLM** (`-llm`): Claude Haiku via cerber invents the response (following the spec schema when there is one) and **saves it as a stub**, so the next identical request is instant and deterministic. Edit or delete the file to change it.
+5. Schema-generated data (LLM off), else 404 with a JSON explanation.
+
+Record mode (`-record <url>`) sits right after stubs: unknown requests go to the real API and are saved.
 
 ```sh
 make build
@@ -20,3 +23,22 @@ curl localhost:8080/__admin/reload                              # re-read mappin
 Point the service under test at it: base URL → `http://localhost:8080`, and for Google clients use `option.WithEndpoint(...)` + `option.WithoutAuthentication()`.
 
 Supported WireMock subset: `method`, `url`, `urlPath`, `urlPattern`, `urlPathPattern`, header/query `equalTo|contains|matches`, `priority`; response `status`, `headers`, `body`, `jsonBody`, `bodyFileName`. No templating or scenarios.
+
+## Dashboard and admin API
+
+`http://localhost:8080/__ui/`: live traffic (SSE), request and response headers and bodies, which source answered and which stub file, timings including LLM ms, a stubs tab (view/add/delete, "pin as stub"), and an LLM on/off switch with a hint field. Keys: `/` filter, `j`/`k` move.
+
+Every request is also appended to `<dir>/requests.jsonl`; the last 500 are kept in memory.
+
+| Call | What |
+|---|---|
+| `GET /__admin/status` | mode, counts per source, specs, LLM config |
+| `GET /__admin/requests?source=&limit=` | journal, newest first |
+| `GET /__admin/requests/{id}` | one entry with headers and bodies |
+| `DELETE /__admin/requests` | clear the journal |
+| `GET /__admin/events` | live SSE |
+| `GET/POST /__admin/mappings`, `DELETE /__admin/mappings/{file}` | stubs |
+| `POST /__admin/reload` | re-read mappings from disk |
+| `PUT /__admin/config` `{"llm":bool,"hint":"…"}` | runtime LLM switch |
+
+Agent skill: `skill/SKILL.md`, symlinked into `~/.claude/skills/mockopot/`.

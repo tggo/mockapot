@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOCKOPOT // control</title>
+<style>
+:root{
+  --bg:#07060d; --bg2:#0e0b1a; --panel:#110d20; --line:#2a2145; --dim:#9a92c0; --ui:#6a5f9e; --fg:#e6e1ff;
+  --pink:#ff2bd6; --cyan:#00f0ff; --yellow:#f5ff3b; --green:#39ff88; --orange:#ff8a1f; --red:#ff3860; --violet:#a875ff;
+  --mono: ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark;scrollbar-color:#4a3f78 #0e0b1a}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.45 var(--mono)}
+body{background:
+  radial-gradient(1200px 500px at 85% -10%,rgba(255,43,214,.13),transparent 60%),
+  radial-gradient(900px 500px at -10% 110%,rgba(0,240,255,.10),transparent 60%),
+  linear-gradient(rgba(0,240,255,.035) 1px,transparent 1px) 0 0/100% 28px,
+  linear-gradient(90deg,rgba(0,240,255,.035) 1px,transparent 1px) 0 0/28px 100%,
+  var(--bg);}
+body::after{content:"";pointer-events:none;position:fixed;inset:0;z-index:99;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.09) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+@media (prefers-reduced-motion:no-preference){ .live-dot{animation:pulse 1.4s infinite} }
+@media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none!important;transition:none!important} }
+@keyframes pulse{50%{opacity:.25}}
+.app{display:grid;grid-template-rows:auto auto 1fr;height:100%;gap:12px;padding:14px 16px}
+
+/* header */
+header{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.logo{font-size:20px;font-weight:800;letter-spacing:.14em;color:var(--pink);
+  text-shadow:0 0 8px rgba(255,43,214,.7),2px 0 0 rgba(0,240,255,.6)}
+.logo small{color:var(--cyan);font-size:11px;letter-spacing:.3em;margin-left:8px;text-shadow:0 0 6px rgba(0,240,255,.6)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto;align-items:center}
+.chip{border:1px solid var(--ui);background:var(--bg2);padding:4px 9px;color:var(--dim);
+  clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}
+.chip b{color:var(--fg);font-weight:600}
+.chip.rec b{color:var(--orange)}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);margin-right:6px;vertical-align:middle}
+.live-dot.off{background:var(--red);box-shadow:0 0 8px var(--red)}
+
+/* llm control */
+.llm{display:flex;align-items:center;gap:8px;border:1px solid rgba(168,117,255,.5);padding:3px 8px;background:rgba(168,117,255,.07)}
+.llm label{color:var(--violet);font-weight:700;letter-spacing:.1em}
+.switch{position:relative;flex:none;width:38px;height:20px;border:1px solid var(--violet);background:var(--bg);cursor:pointer;padding:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;background:var(--dim);transition:left .15s,background .15s}
+.switch[aria-checked=true]::after{left:20px;background:var(--violet);box-shadow:0 0 10px var(--violet)}
+.switch:disabled{opacity:.5;cursor:not-allowed}
+.sw-state{min-width:2.4em;font-weight:700;color:var(--dim)}
+.sw-state.on{color:var(--violet)}
+input,textarea,select{background:var(--bg);border:1px solid var(--ui);color:var(--fg);font:inherit;padding:5px 8px;outline:none}
+input:focus,textarea:focus,select:focus,button:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 12px rgba(0,240,255,.35)}
+#hint{width:200px;max-width:100%}
+
+/* counters */
+.tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.tile{position:relative;border:1px solid var(--line);background:linear-gradient(180deg,var(--panel),var(--bg2));padding:10px 12px;cursor:pointer;text-align:left;color:inherit;font:inherit;
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%)}
+.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c);box-shadow:0 0 12px var(--c)}
+.tile .n{font-size:26px;font-weight:800;color:var(--c);text-shadow:0 0 10px color-mix(in srgb,var(--c) 60%,transparent)}
+.tile .l{color:var(--dim);letter-spacing:.18em;font-size:11px;text-transform:uppercase}
+.tile[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 10%,var(--panel))}
+
+/* main */
+main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;min-height:0}
+.panel{border:1px solid var(--line);background:rgba(17,13,32,.88);display:flex;flex-direction:column;min-height:0}
+.panel-h{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.panel-h h2{margin:0 6px 0 0;font-size:12px;letter-spacing:.25em;color:var(--cyan);text-transform:uppercase}
+.tabs{display:flex;gap:2px}
+.tab{background:none;border:1px solid transparent;color:var(--dim);font:inherit;padding:6px 12px;min-height:28px;cursor:pointer;letter-spacing:.15em;text-transform:uppercase;font-size:11px}
+.tab[aria-selected=true]{color:var(--cyan);border-color:var(--cyan);background:rgba(0,240,255,.08);text-shadow:0 0 6px rgba(0,240,255,.6)}
+.btn{background:var(--bg);border:1px solid var(--ui);color:var(--fg);font:inherit;font-size:11px;padding:4px 10px;cursor:pointer;letter-spacing:.1em;text-transform:uppercase}
+.btn:hover{border-color:var(--pink);color:var(--pink);box-shadow:0 0 10px rgba(255,43,214,.35)}
+.btn.danger:hover{border-color:var(--red);color:var(--red);box-shadow:0 0 10px rgba(255,56,96,.4)}
+.btn.primary{border-color:var(--pink);color:var(--pink)}
+.spacer{flex:1}
+#q{flex:1;min-width:140px}
+.scroll{overflow:auto;min-height:0;flex:1}
+
+/* log table */
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;background:var(--bg2);color:var(--dim);font-weight:500;text-align:left;padding:6px 8px;font-size:11px;letter-spacing:.15em;text-transform:uppercase;border-bottom:1px solid var(--line);z-index:1}
+td{padding:5px 8px;border-bottom:1px solid rgba(42,33,69,.6);white-space:nowrap}
+tbody tr{cursor:pointer}
+tbody tr:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+tbody tr:hover{background:rgba(0,240,255,.05)}
+tbody tr[aria-selected=true]{background:rgba(255,43,214,.10);box-shadow:inset 3px 0 0 var(--pink)}
+tbody tr.fresh{animation:flash 1.2s ease-out}
+@keyframes flash{from{background:rgba(0,240,255,.22)}}
+td.uri{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis}
+td.num{text-align:right;color:var(--dim)}
+.t{color:var(--dim)}
+.badge{display:inline-block;min-width:44px;text-align:center;padding:1px 6px;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--bg);background:var(--c);text-transform:uppercase}
+.m{font-weight:700}
+.m-GET{color:var(--cyan)}.m-POST{color:var(--green)}.m-PUT,.m-PATCH{color:var(--yellow)}.m-DELETE{color:var(--red)}
+.s2{color:var(--green)}.s3{color:var(--cyan)}.s4{color:var(--yellow)}.s5{color:var(--red)}
+.src-stub{--c:var(--cyan)}.src-spec{--c:var(--green)}.src-llm{--c:var(--violet)}.src-rec{--c:var(--orange)}.src-miss{--c:var(--yellow)}.src-error{--c:var(--red)}
+.empty{padding:40px 20px;text-align:center;color:var(--dim)}
+.empty code{color:var(--cyan)}
+
+/* detail */
+.detail{padding:10px 12px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;margin:0 0 12px}
+.kv dt{color:var(--dim)}
+.kv dd{margin:0;word-break:break-all}
+h3{font-size:11px;letter-spacing:.25em;color:var(--pink);text-transform:uppercase;margin:14px 0 6px;display:flex;align-items:center;gap:8px}
+h3::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(255,43,214,.5),transparent)}
+pre{margin:0;background:var(--bg);border:1px solid var(--line);padding:10px;overflow:auto;max-height:46vh;white-space:pre-wrap;word-break:break-word}
+.hdrs{width:100%;font-size:12px}
+.hdrs td{white-space:normal;word-break:break-all;padding:2px 8px;border:0}
+.hdrs td:first-child{color:var(--dim);width:1%;white-space:nowrap}
+.j-k{color:var(--cyan)}.j-s{color:var(--green)}.j-n{color:var(--yellow)}.j-b{color:var(--pink)}.j-null{color:var(--dim)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.note{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+.err{color:var(--red)}
+
+/* stubs */
+.stub{border-bottom:1px solid rgba(42,33,69,.6);padding:7px 10px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.stub .f{color:var(--dim);font-size:11px;overflow-wrap:anywhere}
+.stub .r:focus-visible{outline:2px solid var(--cyan)}
+.btn.armed{border-color:var(--red);color:var(--red);box-shadow:0 0 10px rgba(255,56,96,.4)}
+.stub .r{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#newStub{width:100%;min-height:180px;resize:vertical}
+
+.toast{position:fixed;right:18px;bottom:18px;z-index:100;padding:10px 14px;border:1px solid var(--pink);background:var(--bg2);color:var(--fg);box-shadow:0 0 18px rgba(255,43,214,.4);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+@media (max-width:1000px){
+  main{grid-template-columns:minmax(0,1fr)}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .chips{margin-left:0}
+  html,body{height:auto}
+  .app{height:auto;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}
+  .scroll{max-height:70vh}
+  #detail{max-height:none}
+}
+@media (max-width:560px){
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .logo small{display:none}
+  .llm{flex-wrap:wrap;width:100%}
+  header{gap:8px}
+  #hint{flex:1 1 100%;order:5;min-width:0}
+  .llm .note{flex:1;text-align:right}
+  table{min-width:520px}
+  td.uri{min-width:170px}
+  .btn,.tab{min-height:36px}
+  .kv{grid-template-columns:1fr}
+  .kv dt{margin-top:4px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo">MOCKOPOT<small>// API SIMULATION GRID</small></div>
+    <div class="chips">
+      <span class="chip"><span class="live-dot off" id="dot"></span><b id="conn">offline</b></span>
+      <span class="chip" id="modeChip">mode <b id="mode">—</b></span>
+      <span class="chip">up <b id="uptime">—</b></span>
+      <span class="chip">stubs <b id="nStubs">—</b></span>
+      <span class="chip" title="" id="specChip">specs <b id="nSpecs">—</b></span>
+      <span class="llm">
+        <label for="llmSw" id="llmLbl">LLM</label>
+        <button class="switch" id="llmSw" role="switch" aria-checked="false" aria-labelledby="llmLbl"></button>
+        <span class="sw-state" id="swState" aria-hidden="true">OFF</span>
+        <input id="hint" placeholder="hint: e.g. Google Calendar API v3" aria-label="LLM hint (saved on Enter or blur)">
+        <span class="note" id="model"></span>
+      </span>
+    </div>
+  </header>
+
+  <section class="tiles" aria-label="Requests by source (click to filter)">
+    <button class="tile src-stub" data-src="stub"><div class="n" id="c-stub">0</div><div class="l">stub</div></button>
+    <button class="tile src-spec" data-src="spec"><div class="n" id="c-spec">0</div><div class="l">openapi</div></button>
+    <button class="tile src-llm" data-src="llm"><div class="n" id="c-llm">0</div><div class="l">llm</div></button>
+    <button class="tile src-rec" data-src="rec"><div class="n" id="c-rec">0</div><div class="l">recorded</div></button>
+    <button class="tile src-miss" data-src="miss"><div class="n" id="c-miss">0</div><div class="l">miss</div></button>
+    <button class="tile src-error" data-src="error"><div class="n" id="c-error">0</div><div class="l">error</div></button>
+  </section>
+
+  <main>
+    <section class="panel" aria-label="Traffic">
+      <div class="panel-h">
+        <div class="tabs" role="tablist" aria-label="View">
+          <button class="tab" role="tab" id="tab-log" aria-controls="logView" aria-selected="true" data-view="log">Traffic</button>
+          <button class="tab" role="tab" id="tab-stubs" aria-controls="stubView" aria-selected="false" data-view="stubs">Stubs</button>
+        </div>
+        <span class="spacer"></span>
+        <span id="logTools" style="display:contents">
+          <input id="q" placeholder="filter  ( / )" aria-label="Filter requests">
+          <button class="btn" id="pause" aria-pressed="false">Pause</button>
+          <button class="btn danger" id="clear">Clear</button>
+        </span>
+        <span id="stubTools" style="display:none">
+          <button class="btn" id="reload">Reload from disk</button>
+        </span>
+      </div>
+      <div class="scroll" id="logView" role="tabpanel" aria-labelledby="tab-log">
+        <table>
+          <thead><tr><th>time</th><th>src</th><th>code</th><th>method</th><th>path</th><th style="text-align:right">ms</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="logEmpty">Waiting for traffic.<br><br>Point your service's base URL at <code id="selfUrl"></code></div>
+      </div>
+      <div class="scroll" id="stubView" role="tabpanel" aria-labelledby="tab-stubs" hidden>
+        <div id="stubs"></div>
+        <div class="detail">
+          <h3>New stub</h3>
+          <textarea id="newStub" spellcheck="false" aria-label="New stub JSON">{
+  "request":  { "method": "GET", "urlPath": "/v1/hello" },
+  "response": { "status": 200, "jsonBody": { "hello": "night city" } }
+}</textarea>
+          <div class="actions" style="margin-top:6px"><button class="btn primary" id="addStub">Save stub</button><span class="note" id="addMsg"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Request detail">
+      <div class="panel-h"><h2>Inspect</h2><span class="spacer"></span><span class="note" id="selInfo"></span></div>
+      <div class="scroll detail" id="detail" aria-live="polite"><div class="empty">Select a request to see headers, bodies and which source answered it.</div></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const api = (path, opt = {}) => fetch("/__admin" + path, opt).then(async (r) => {
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+});
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids) n.append(k);
+  return n;
+};
+const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); };
+
+const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [] };
+const MAX = 500;
+$("selfUrl").textContent = location.origin;
+
+/* ---------- status ---------- */
+function fmtUp(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h${m}m` : m ? `${m}m${s % 60}s` : `${s}s`; }
+async function loadStatus() {
+  try {
+    const s = await api("/status");
+    $("mode").textContent = s.mode; $("modeChip").classList.toggle("rec", s.mode !== "mock");
+    $("uptime").textContent = fmtUp(s.uptimeSec);
+    $("nStubs").textContent = s.mappings;
+    $("nSpecs").textContent = s.specs.length; $("specChip").title = s.specs.join("\n") || "no specs in mocks/specs";
+    const sw = $("llmSw");
+    sw.disabled = !s.llm.configured;
+    sw.title = s.llm.configured ? "" : "start with CERBER_URL + CERBER_API_KEY to enable";
+    sw.setAttribute("aria-checked", s.llm.on);
+    $("swState").textContent = s.llm.on ? "ON" : "OFF"; $("swState").classList.toggle("on", s.llm.on);
+    if (document.activeElement !== $("hint")) $("hint").value = s.llm.hint || "";
+    $("model").textContent = s.llm.configured ? s.llm.model : "not configured";
+    for (const k of ["stub", "spec", "llm", "rec", "miss", "error"]) $("c-" + k).textContent = s.counts[k] || 0;
+  } catch (e) { /* conn chip shows it */ }
+}
+$("llmSw").onclick = async () => {
+  const on = $("llmSw").getAttribute("aria-checked") !== "true";
+  try { await api("/config", { method: "PUT", body: JSON.stringify({ llm: on }) }); toast(on ? "LLM online" : "LLM offline"); }
+  catch (e) { toast("✗ " + e.message); }
+  loadStatus();
+};
+$("hint").onchange = async () => {
+  try { await api("/config", { method: "PUT", body: JSON.stringify({ hint: $("hint").value }) }); toast("hint saved"); }
+  catch (e) { toast("✗ " + e.message); }
+};
+
+/* ---------- traffic ---------- */
+const time = (iso) => new Date(iso).toLocaleTimeString([], { hour12: false }) + "." + String(new Date(iso).getMilliseconds()).padStart(3, "0");
+function matches(e) {
+  if (state.source && e.source !== state.source) return false;
+  if (!state.q) return true;
+  const q = state.q.toLowerCase();
+  return (e.method + " " + e.uri + " " + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(q);
+}
+function row(e, fresh) {
+  const tr = el("tr", { "data-id": e.id, tabindex: "0", "aria-selected": String(state.selected === e.id), class: fresh ? "fresh" : "" },
+    el("td", { class: "t", text: time(e.time) }),
+    el("td", {}, el("span", { class: "badge src-" + e.source, text: e.source })),
+    el("td", { class: "s" + String(e.status)[0], text: e.status }),
+    el("td", { class: "m m-" + e.method, text: e.method }),
+    el("td", { class: "uri", text: e.uri, title: e.uri }),
+    el("td", { class: "num", text: e.durationMs.toFixed(e.durationMs < 10 ? 1 : 0) }));
+  const open = () => { select(e.id); if (matchMedia("(max-width:1000px)").matches) $("detail").closest(".panel").scrollIntoView({ behavior: "smooth" }); };
+  tr.onclick = open;
+  tr.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } };
+  return tr;
+}
+function render() {
+  const tb = $("rows"); tb.replaceChildren();
+  const list = state.entries.filter(matches);
+  for (const e of list) tb.append(row(e, false));
+  $("logEmpty").hidden = state.entries.length > 0;
+}
+function push(e) {
+  state.entries.unshift(e); state.byId.set(e.id, e);
+  if (state.entries.length > MAX) state.byId.delete(state.entries.pop().id);
+  if (matches(e)) $("rows").prepend(row(e, true));
+  const last = $("rows").children[MAX]; if (last) last.remove();
+  $("logEmpty").hidden = true;
+  const c = $("c-" + e.source); if (c) c.textContent = +c.textContent + 1;
+}
+async function loadLog() {
+  const list = await api("/requests?limit=" + MAX);
+  state.entries = list; state.byId = new Map(list.map((e) => [e.id, e]));
+  render();
+}
+$("q").oninput = () => { state.q = $("q").value.trim(); render(); };
+document.querySelectorAll(".tile").forEach((t) => t.onclick = () => {
+  state.source = state.source === t.dataset.src ? "" : t.dataset.src;
+  document.querySelectorAll(".tile").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.src === state.source)));
+  showView("log"); render();
+});
+$("pause").onclick = () => {
+  state.paused = !state.paused;
+  $("pause").setAttribute("aria-pressed", state.paused); $("pause").textContent = state.paused ? `Resume (${state.buffer.length})` : "Pause";
+  if (!state.paused) { state.buffer.reverse().forEach(push); state.buffer = []; }
+};
+$("clear").onclick = async () => { await api("/requests", { method: "DELETE" }); state.entries = []; state.byId.clear(); render(); loadStatus(); toast("journal cleared"); };
+
+/* ---------- live stream ---------- */
+function connect() {
+  const es = new EventSource("/__admin/events");
+  es.onopen = () => { $("dot").classList.remove("off"); $("conn").textContent = "live"; loadLog(); loadStatus(); };
+  es.onerror = () => { $("dot").classList.add("off"); $("conn").textContent = "reconnecting"; };
+  es.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    if (state.paused) { state.buffer.unshift(e); $("pause").textContent = `Resume (${state.buffer.length})`; return; }
+    push(e);
+    if (e.source === "llm" || e.source === "rec") loadStatus();
+  };
+}
+
+/* ---------- detail ---------- */
+function jsonNode(text) {
+  const pre = el("pre");
+  let v; try { v = JSON.parse(text); } catch { pre.textContent = text || "(empty)"; return pre; }
+  const walk = (x, ind) => {
+    const pad = "  ".repeat(ind);
+    if (x === null) return pre.append(el("span", { class: "j-null", text: "null" }));
+    if (Array.isArray(x)) {
+      if (!x.length) return pre.append("[]");
+      pre.append("[\n");
+      x.forEach((y, i) => { pre.append(pad + "  "); walk(y, ind + 1); pre.append(i < x.length - 1 ? ",\n" : "\n"); });
+      return pre.append(pad + "]");
+    }
+    if (typeof x === "object") {
+      const ks = Object.keys(x); if (!ks.length) return pre.append("{}");
+      pre.append("{\n");
+      ks.forEach((k, i) => { pre.append(pad + "  ", el("span", { class: "j-k", text: JSON.stringify(k) }), ": "); walk(x[k], ind + 1); pre.append(i < ks.length - 1 ? ",\n" : "\n"); });
+      return pre.append(pad + "}");
+    }
+    const cls = typeof x === "string" ? "j-s" : typeof x === "number" ? "j-n" : "j-b";
+    pre.append(el("span", { class: cls, text: JSON.stringify(x) }));
+  };
+  walk(v, 0); return pre;
+}
+function headers(h) {
+  const t = el("table", { class: "hdrs" });
+  const ks = Object.keys(h || {}).sort();
+  if (!ks.length) return el("div", { class: "note", text: "(none)" });
+  for (const k of ks) t.append(el("tr", {}, el("td", { text: k }), el("td", { text: h[k].join(", ") })));
+  return t;
+}
+function curl(e) {
+  const skip = new Set(["Accept-Encoding", "Content-Length", "Connection", "User-Agent"]);
+  let c = `curl -X ${e.method} '${location.origin}${e.uri}'`;
+  for (const [k, v] of Object.entries(e.reqHeaders || {})) if (!skip.has(k)) c += ` \\\n  -H '${k}: ${v.join(", ")}'`;
+  if (e.reqBody) c += ` \\\n  --data '${e.reqBody.replaceAll("'", "'\\''")}'`;
+  return c;
+}
+async function select(id) {
+  state.selected = id;
+  document.querySelectorAll("#rows tr").forEach((tr) => tr.setAttribute("aria-selected", String(+tr.dataset.id === id)));
+  const e = state.byId.get(id) || await api("/requests/" + id).catch(() => null);
+  const d = $("detail"); d.replaceChildren(); d.scrollTop = 0;
+  if (!e) { d.append(el("div", { class: "empty", text: "Request no longer in the journal." })); return; }
+  $("selInfo").textContent = "#" + e.id;
+  const actions = el("div", { class: "actions" });
+  const bCurl = el("button", { class: "btn", text: "Copy curl" });
+  bCurl.onclick = () => navigator.clipboard.writeText(curl(e)).then(() => toast("curl copied"));
+  actions.append(bCurl);
+  if (e.source !== "stub" && e.source !== "llm" && e.source !== "rec" && e.status) {
+    const bPin = el("button", { class: "btn primary", text: "Pin as stub" });
+    bPin.title = "Freeze this exact response into a stub file";
+    bPin.onclick = () => pin(e);
+    actions.append(bPin);
+  }
+  if (e.mapping) {
+    const bStub = el("button", { class: "btn", text: "Show stub" });
+    bStub.onclick = () => { showView("stubs"); setTimeout(() => { const n = document.querySelector(`[data-file="${CSS.escape(e.mapping)}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.classList.add("fresh"); } }, 50); };
+    actions.append(bStub);
+  }
+  const meta = el("dl", { class: "kv" });
+  const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; meta.append(el("dt", { text: k }), el("dd", { text: v, class: cls || "" })); };
+  add("answered by", e.source.toUpperCase(), "src-" + e.source);
+  meta.lastChild.style.color = "var(--c)";
+  add("stub file", e.mapping);
+  add("detail", e.detail, e.source === "error" || /failed/.test(e.detail || "") ? "err" : "");
+  add("status", e.status);
+  add("total", e.durationMs.toFixed(1) + " ms");
+  add("llm", e.llmMs ? e.llmMs.toFixed(0) + " ms" : "");
+  add("time", new Date(e.time).toISOString());
+  add("host", e.host); add("client", e.remote);
+  if (e.truncated) add("note", "body over 64 KB, stored truncated");
+  d.append(actions, meta,
+    el("h3", { text: "Request" }), el("div", { class: "note", text: e.method + " " + e.uri }), headers(e.reqHeaders),
+    ...(e.reqBody ? [el("h3", { text: "Request body" }), jsonNode(e.reqBody)] : []),
+    el("h3", { text: "Response headers" }), headers(e.respHeaders),
+    el("h3", { text: "Response body" }), jsonNode(e.respBody));
+}
+async function pin(e) {
+  const ct = (e.respHeaders && e.respHeaders["Content-Type"] || [""])[0];
+  const resp = { status: e.status, headers: ct ? { "Content-Type": ct } : {} };
+  try { resp.jsonBody = JSON.parse(e.respBody); } catch { resp.body = e.respBody || ""; }
+  try {
+    const r = await api("/mappings", { method: "POST", body: JSON.stringify({ name: "pinned " + e.method + " " + e.uri, request: { method: e.method, url: e.uri }, response: resp }) });
+    toast("pinned → " + r.file); loadStatus();
+  } catch (err) { toast("✗ " + err.message); }
+}
+
+/* ---------- stubs ---------- */
+function showView(v) {
+  document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.view === v)));
+  $("logView").hidden = v !== "log"; $("stubView").hidden = v !== "stubs";
+  $("logTools").style.display = v === "log" ? "contents" : "none";
+  $("stubTools").style.display = v === "stubs" ? "contents" : "none";
+  if (v === "stubs") loadStubs();
+}
+document.querySelectorAll(".tab").forEach((t) => t.onclick = () => showView(t.dataset.view));
+function matcher(rq) {
+  return rq.url || rq.urlPath || (rq.urlPattern && "~" + rq.urlPattern) || (rq.urlPathPattern && "~" + rq.urlPathPattern) || "*";
+}
+async function loadStubs() {
+  const list = await api("/mappings");
+  const box = $("stubs"); box.replaceChildren();
+  if (!list.length) box.append(el("div", { class: "empty", text: "No stubs yet. Add one below, pin a response, or turn the LLM on." }));
+  for (const { file, mapping } of list) {
+    const origin = file.split("-")[0];
+    const src = { llm: "llm", rec: "rec", api: "stub" }[origin] || "stub";
+    const rq = mapping.request;
+    const del = el("button", { class: "btn danger", text: "Delete", "aria-label": "Delete " + file });
+    const disarm = () => { clearTimeout(del._t); del.dataset.armed = ""; del.textContent = "Delete"; del.classList.remove("armed"); del.setAttribute("aria-label", "Delete " + file); };
+    del.onblur = disarm;
+    del.onclick = async () => {
+      if (del.dataset.armed !== "1") {
+        del.dataset.armed = "1"; del.textContent = "Confirm?"; del.classList.add("armed");
+        del.setAttribute("aria-label", "Confirm delete " + file); toast("press again to delete " + file);
+        del._t = setTimeout(disarm, 4000); return;
+      }
+      try { await api("/mappings/" + encodeURIComponent(file), { method: "DELETE" }); toast("deleted " + file); loadStubs(); loadStatus(); } catch (e) { toast("✗ " + e.message); }
+    };
+    const pre = jsonNode(JSON.stringify(mapping)); pre.hidden = true; pre.style.gridColumn = "1 / -1";
+    const line = el("div", { class: "r" }, el("span", { class: "m m-" + (rq.method || "ANY"), text: (rq.method || "ANY") + " " }), matcher(rq) + "  → " + mapping.response.status);
+    line.style.cursor = "pointer"; line.title = "show JSON"; line.tabIndex = 0; line.setAttribute("role", "button"); line.setAttribute("aria-expanded", "false");
+    const flip = () => { pre.hidden = !pre.hidden; line.setAttribute("aria-expanded", String(!pre.hidden)); };
+    line.onclick = flip; line.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); flip(); } };
+    box.append(el("div", { class: "stub", "data-file": file },
+      el("span", { class: "badge src-" + src, text: origin.length <= 4 ? origin : "file" }),
+      el("div", {}, line, el("div", { class: "f", text: file })), del, pre));
+  }
+}
+$("reload").onclick = async () => { try { const r = await api("/reload", { method: "POST" }); toast(r.mappings + " stubs loaded"); loadStubs(); loadStatus(); } catch (e) { toast("✗ " + e.message); } };
+$("addStub").onclick = async () => {
+  $("addMsg").textContent = "";
+  try { JSON.parse($("newStub").value); } catch (e) { $("addMsg").textContent = "✗ not JSON: " + e.message; $("addMsg").className = "note err"; return; }
+  try { const r = await api("/mappings", { method: "POST", body: $("newStub").value }); $("addMsg").className = "note"; $("addMsg").textContent = "saved " + r.file; loadStubs(); loadStatus(); }
+  catch (e) { $("addMsg").className = "note err"; $("addMsg").textContent = "✗ " + e.message; }
+};
+
+/* keyboard: j/k move, / focuses filter */
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.matches("input,textarea")) { if (ev.key === "Escape") ev.target.blur(); return; }
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === "/") { ev.preventDefault(); showView("log"); $("q").focus(); return; }
+  if (ev.key !== "j" && ev.key !== "k") return;
+  const rows = [...$("rows").children]; if (!rows.length) return;
+  let i = rows.findIndex((r) => +r.dataset.id === state.selected);
+  i = ev.key === "j" ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1);
+  rows[i].scrollIntoView({ block: "nearest" }); select(+rows[i].dataset.id);
+});
+
+connect();
+setInterval(loadStatus, 5000);
+</script>
+</body>
+</html>

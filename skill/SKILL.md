@@ -1,0 +1,77 @@
+---
+name: mockopot
+description: Run and control mockopot — our local mock HTTP server (~/code/mockopot) that stands in for external APIs (Google REST APIs, Backstage, Stripe, any OpenAPI/Swagger spec, or an API with no spec at all) so a service can run in isolation. Use when a service fails locally because it can't reach an external API, when the user says "замокай API", "підніми мок", "mockopot", "mock the Google API", "запусти сервіс ізольовано", "зроби стаб", "що сервіс викликав", "подивись трафік мока", or when an agent needs to add/inspect/delete stubs, read the request journal, record a real API, or toggle the LLM fallback. Drives everything through the admin HTTP API with curl.
+---
+
+# mockopot
+
+One Go binary. Each request is answered by the first source that can:
+
+1. **stub** — WireMock-format file in `<dir>/mappings/*.json`
+2. **rec** — record mode only: proxy to the real API, save the answer as a stub
+3. **spec** — OpenAPI 3 / Swagger 2 operation in `<dir>/specs/` that has an explicit **example**
+4. **llm** — Claude Haiku via cerber invents the answer (fits the spec schema and status if the path is in a spec), then it is **saved as a stub** (`llm-*.json`), so the next identical request is instant and deterministic
+5. **spec** — schema-generated data (LLM off)
+6. **miss** — 404 JSON
+
+Dashboard: `http://localhost:<port>/__ui/` (live traffic, headers/bodies, stubs, LLM switch).
+
+## Start
+
+```sh
+cd ~/code/mockopot && make build
+bin/mockopot -addr :8080 -dir mocks                                         # stubs + specs only
+bin/mockopot -addr :8080 -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
+bin/mockopot -addr :8080 -dir mocks -record https://api.example.com         # capture real API
+```
+
+- `-llm` needs `CERBER_URL` + `CERBER_API_KEY` (in `~/code/mockopot/.env`, gitignored; read from the CWD). Model flag `-model` (default `claude-haiku-5-5`).
+- `-dir` per service is the norm: `~/code/<service>/mocks/` with `mappings/`, `__files/`, `specs/`. Commit stubs and specs; `requests.jsonl` is the full journal (gitignore it).
+- Run it in the background and wait for `GET /__admin/status` to answer before sending traffic.
+
+Point the service at it: base URLs → `http://localhost:8080`. Google Go clients: `option.WithEndpoint("http://localhost:8080/")` + `option.WithoutAuthentication()`. gRPC clients (Pub/Sub, Firestore) can NOT be mocked here — use the official emulators for those.
+
+## Admin API (`B=http://localhost:8080`)
+
+| Call | What |
+|---|---|
+| `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
+| `GET "$B/__admin/requests?source=miss&limit=50"` | journal, newest first; source ∈ stub, spec, llm, rec, miss, error |
+| `GET $B/__admin/requests/{id}` | one entry: req/resp headers + bodies (≤64 KB), `mapping`, `detail`, `durationMs`, `llmMs` |
+| `DELETE $B/__admin/requests` | clear in-memory journal + counters |
+| `GET $B/__admin/events` | live SSE stream of entries (`curl -N`) |
+| `GET $B/__admin/mappings` | `[{file, mapping}]` in match order |
+| `POST $B/__admin/mappings` (WireMock JSON) | add stub → `{"file": "api-….json"}` |
+| `DELETE $B/__admin/mappings/{file}` | delete a stub file |
+| `POST $B/__admin/reload` | re-read `mappings/` after editing files by hand |
+| `PUT $B/__admin/config` `{"llm":true,"hint":"…"}` | toggle LLM / change hint at runtime (409 if no key) |
+
+Admin and `/__ui` calls are not journaled.
+
+## Typical agent loops
+
+**Why does the service fail locally?** Run the service against the mock, then:
+```sh
+curl -s "$B/__admin/requests?source=miss" | jq -r '.[] | "\(.method) \(.uri)"' | sort | uniq -c
+```
+Each line is an endpoint that needs a stub, a spec, or the LLM.
+
+**Fix one endpoint with a stub:**
+```sh
+curl -s -X POST $B/__admin/mappings -d '{
+  "request":  {"method":"GET","urlPath":"/v1/users/42"},
+  "response": {"status":200,"jsonBody":{"id":42,"name":"Ada"}}}'
+```
+Supported matchers: `method` (or `ANY`), `url` (path+query exact), `urlPath`, `urlPattern`, `urlPathPattern` (regex, anchored), `headers` / `queryParameters` with `equalTo|contains|matches`, `priority` (lower wins, default 5). Response: `status`, `headers`, `body`, `jsonBody`, `bodyFileName` (in `__files/`). No templating, no scenarios.
+
+**Let the LLM fill the gaps, then freeze:** turn LLM on, exercise the service, review `llm-*.json` files in `mappings/` (fix any nonsense by hand + `reload`), commit them. Then run with LLM off — fully offline and deterministic.
+
+**Capture a real API once:** `-record <base>` with real credentials in the service, exercise it, stop; the `rec-*.json` stubs replay offline. Scrub tokens/PII from recorded files before committing.
+
+## Gotchas
+
+- LLM stubs match the **exact URL incl. query**; another query value = new LLM call + new file. Widen by editing the file to `urlPath` / `urlPathPattern`.
+- POST stubs don't match on body: one stub per method+URL.
+- LLM 5xx answers are not saved; other statuses are. The prompt is biased to success — a 4xx stub means the request was genuinely broken.
+- LLM calls are serialized (one at a time, ~2–12 s each); first run of a chatty service is slow, then everything is from stubs.
+- macOS: the binary reaches cerber via public DNS fallback when Local Network permission blocks the LAN address — no action needed.

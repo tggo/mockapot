@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/tggo/mockopot/internal/journal"
 	"github.com/tggo/mockopot/internal/llm"
 	"github.com/tggo/mockopot/internal/oas"
 	"github.com/tggo/mockopot/internal/server"
@@ -35,7 +36,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := &server.Server{Stubs: stubs, LLMHint: *hint}
+	jr, err := journal.New(500, filepath.Join(*dir, "requests.jsonl"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := &server.Server{Stubs: stubs, Journal: jr}
 
 	files, _ := filepath.Glob(filepath.Join(*dir, "specs", "*"))
 	for _, f := range files {
@@ -60,6 +65,8 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	srv.Init(*useLLM, *hint)
+	log.Printf("dashboard: http://localhost%s/__ui/", portOf(*addr))
 	log.Printf("mockopot on %s: %d mappings, %d specs, llm=%v, record=%q", *addr, stubs.Len(), len(srv.Specs), *useLLM, *record)
 	log.Fatal(http.ListenAndServe(*addr, srv))
 }
@@ -79,4 +86,11 @@ func loadDotEnv(path string) {
 		}
 		os.Setenv(k, strings.Trim(v, `"'`))
 	}
+}
+
+func portOf(addr string) string {
+	if i := strings.LastIndex(addr, ":"); i >= 0 {
+		return addr[i:]
+	}
+	return addr
 }
