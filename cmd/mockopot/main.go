@@ -23,7 +23,7 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", ":8080", "listen address")
+	addr := flag.String("addr", "127.0.0.1:8080", "listen address (admin API has no auth: keep it on localhost unless a container needs 0.0.0.0)")
 	dir := flag.String("dir", "mocks", "mocks dir: mappings/, __files/, specs/")
 	useLLM := flag.Bool("llm", false, "invent unknown responses with the LLM (needs CERBER_URL, CERBER_API_KEY)")
 	model := flag.String("model", "claude-haiku-5-5", "LLM model on cerber")
