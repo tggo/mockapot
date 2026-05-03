@@ -20,9 +20,9 @@ Dashboard: `http://localhost:<port>/__ui/` (live traffic, headers/bodies, stubs,
 
 ```sh
 cd ~/code/mockopot && make build
-bin/mockopot -addr :8080 -dir mocks                                         # stubs + specs only
-bin/mockopot -addr :8080 -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
-bin/mockopot -addr :8080 -dir mocks -record https://api.example.com         # capture real API
+bin/mockopot -dir mocks                                         # stubs + specs only
+bin/mockopot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
+bin/mockopot -dir mocks -record https://api.example.com         # capture real API
 ```
 
 - `-llm` needs `CERBER_URL` + `CERBER_API_KEY` (in `~/code/mockopot/.env`, gitignored; read from the CWD). Model flag `-model` (default `claude-haiku-5-5`).
