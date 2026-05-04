@@ -23,10 +23,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tggo/mockopot/internal/journal"
-	"github.com/tggo/mockopot/internal/llm"
-	"github.com/tggo/mockopot/internal/oas"
-	"github.com/tggo/mockopot/internal/stub"
+	"github.com/tggo/mockapot/internal/journal"
+	"github.com/tggo/mockapot/internal/llm"
+	"github.com/tggo/mockapot/internal/oas"
+	"github.com/tggo/mockapot/internal/stub"
 )
 
 type Server struct {
@@ -120,7 +120,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 	}
 	out.source = "miss"
 	writeJSON(w, http.StatusNotFound, map[string]string{
-		"mockopot": "no stub, no OpenAPI operation, LLM off",
+		"mockapot": "no stub, no OpenAPI operation, LLM off",
 		"request":  r.Method + " " + r.URL.RequestURI(),
 	})
 }
@@ -195,7 +195,7 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 			return
 		}
 		out.source = "error"
-		writeJSON(w, http.StatusBadGateway, map[string]string{"mockopot": "llm failed: " + err.Error()})
+		writeJSON(w, http.StatusBadGateway, map[string]string{"mockapot": "llm failed: " + err.Error()})
 		return
 	}
 	m := &stub.Mapping{
@@ -228,7 +228,7 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, out *outcome) {
 	rp.Director = func(q *http.Request) { base(q); q.Host = s.Target.Host; q.Header.Del("Accept-Encoding") }
 	rp.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
 		out.source, out.detail = "error", "proxy: "+err.Error()
-		writeJSON(w, http.StatusBadGateway, map[string]string{"mockopot": out.detail})
+		writeJSON(w, http.StatusBadGateway, map[string]string{"mockapot": out.detail})
 	}
 	rp.ModifyResponse = func(resp *http.Response) error {
 		b, err := io.ReadAll(resp.Body)

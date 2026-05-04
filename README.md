@@ -1,4 +1,4 @@
-# mockopot
+# mockapot
 
 Local mock server for running a service in isolation. One Go binary; each request is answered by the first source that can:
 
@@ -12,9 +12,9 @@ Record mode (`-record <url>`) sits right after stubs: unknown requests go to the
 
 ```sh
 make build
-bin/mockopot -dir mocks                                         # stubs + specs
-bin/mockopot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM fallback
-bin/mockopot -dir mocks -record https://api.github.com          # proxy real API, save stubs
+bin/mockapot -dir mocks                                         # stubs + specs
+bin/mockapot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM fallback
+bin/mockapot -dir mocks -record https://api.github.com          # proxy real API, save stubs
 curl localhost:8080/__admin/reload                              # re-read mappings after editing
 ```
 
@@ -43,4 +43,4 @@ Every request is also appended to `<dir>/requests.jsonl`; the last 500 are kept 
 
 Agent guide: `GET /llm.md` (or `/llms.md`) serves `internal/server/llms.md` with the instance's live state filled in.
 
-Agent skill: `skill/SKILL.md`, symlinked into `~/.claude/skills/mockopot/`.
+Agent skill: `skill/SKILL.md`, symlinked into `~/.claude/skills/mockapot/`.

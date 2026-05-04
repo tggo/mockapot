@@ -1,4 +1,4 @@
-module github.com/tggo/mockopot
+module github.com/tggo/mockapot
 
 go 1.27
 

@@ -1,9 +1,9 @@
 ---
-name: mockopot
-description: Run and control mockopot — our local mock HTTP server (~/code/mockopot) that stands in for external APIs (Google REST APIs, Backstage, Stripe, any OpenAPI/Swagger spec, or an API with no spec at all) so a service can run in isolation. Use when a service fails locally because it can't reach an external API, when the user says "замокай API", "підніми мок", "mockopot", "mock the Google API", "запусти сервіс ізольовано", "зроби стаб", "що сервіс викликав", "подивись трафік мока", or when an agent needs to add/inspect/delete stubs, read the request journal, record a real API, or toggle the LLM fallback. Drives everything through the admin HTTP API with curl.
+name: mockapot
+description: Run and control mockapot — our local mock HTTP server (~/code/mockapot) that stands in for external APIs (Google REST APIs, Backstage, Stripe, any OpenAPI/Swagger spec, or an API with no spec at all) so a service can run in isolation. Use when a service fails locally because it can't reach an external API, when the user says "замокай API", "підніми мок", "mockapot", "mock the Google API", "запусти сервіс ізольовано", "зроби стаб", "що сервіс викликав", "подивись трафік мока", or when an agent needs to add/inspect/delete stubs, read the request journal, record a real API, or toggle the LLM fallback. Drives everything through the admin HTTP API with curl.
 ---
 
-# mockopot
+# mockapot
 
 One Go binary. Each request is answered by the first source that can:
 
@@ -19,13 +19,13 @@ Dashboard: `http://localhost:<port>/__ui/` (live traffic, headers/bodies, stubs,
 ## Start
 
 ```sh
-cd ~/code/mockopot && make build
-bin/mockopot -dir mocks                                         # stubs + specs only
-bin/mockopot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
-bin/mockopot -dir mocks -record https://api.example.com         # capture real API
+cd ~/code/mockapot && make build
+bin/mockapot -dir mocks                                         # stubs + specs only
+bin/mockapot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
+bin/mockapot -dir mocks -record https://api.example.com         # capture real API
 ```
 
-- `-llm` needs `CERBER_URL` + `CERBER_API_KEY` (in `~/code/mockopot/.env`, gitignored; read from the CWD). Model flag `-model` (default `claude-haiku-5-5`).
+- `-llm` needs `CERBER_URL` + `CERBER_API_KEY` (in `~/code/mockapot/.env`, gitignored; read from the CWD). Model flag `-model` (default `claude-haiku-5-5`).
 - `-dir` per service is the norm: `~/code/<service>/mocks/` with `mappings/`, `__files/`, `specs/`. Commit stubs and specs; `requests.jsonl` is the full journal (gitignore it).
 - Run it in the background and wait for `GET /__admin/status` to answer before sending traffic.
 

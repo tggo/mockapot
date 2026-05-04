@@ -1,8 +1,8 @@
-// mockopot — a local mock server: WireMock stubs + OpenAPI specs + LLM fallback.
+// mockapot — a local mock server: WireMock stubs + OpenAPI specs + LLM fallback.
 //
-//	mockopot -dir mocks                                 # stubs + every spec in mocks/specs
-//	mockopot -dir mocks -llm                            # + Haiku invents what is missing
-//	mockopot -dir mocks -record https://api.github.com  # proxy the real API, save stubs
+//	mockapot -dir mocks                                 # stubs + every spec in mocks/specs
+//	mockapot -dir mocks -llm                            # + Haiku invents what is missing
+//	mockapot -dir mocks -record https://api.github.com  # proxy the real API, save stubs
 package main
 
 import (
@@ -15,11 +15,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tggo/mockopot/internal/journal"
-	"github.com/tggo/mockopot/internal/llm"
-	"github.com/tggo/mockopot/internal/oas"
-	"github.com/tggo/mockopot/internal/server"
-	"github.com/tggo/mockopot/internal/stub"
+	"github.com/tggo/mockapot/internal/journal"
+	"github.com/tggo/mockapot/internal/llm"
+	"github.com/tggo/mockapot/internal/oas"
+	"github.com/tggo/mockapot/internal/server"
+	"github.com/tggo/mockapot/internal/stub"
 )
 
 func main() {
@@ -67,7 +67,7 @@ func main() {
 	}
 	srv.Init(*useLLM, *hint)
 	log.Printf("dashboard: http://localhost%s/__ui/", portOf(*addr))
-	log.Printf("mockopot on %s: %d mappings, %d specs, llm=%v, record=%q", *addr, stubs.Len(), len(srv.Specs), *useLLM, *record)
+	log.Printf("mockapot on %s: %d mappings, %d specs, llm=%v, record=%q", *addr, stubs.Len(), len(srv.Specs), *useLLM, *record)
 	log.Fatal(http.ListenAndServe(*addr, srv))
 }
 

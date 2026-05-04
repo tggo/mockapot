@@ -1,4 +1,4 @@
 build:
-	go build -o bin/mockopot ./cmd/mockopot
+	go build -o bin/mockapot ./cmd/mockapot
 test:
 	go test ./...

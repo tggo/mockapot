@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tggo/mockopot/internal/journal"
+	"github.com/tggo/mockapot/internal/journal"
 )
 
 func do(s *Server, method, path, body string) *httptest.ResponseRecorder {
@@ -101,7 +101,7 @@ func TestConfigWithoutLLM(t *testing.T) {
 
 func TestUIServed(t *testing.T) {
 	w := do(setup(t), "GET", "/__ui/", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "<title>mockopot</title>") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "<title>mockapot</title>") {
 		t.Fatalf("ui: %d", w.Code)
 	}
 }

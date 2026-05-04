@@ -1,6 +1,6 @@
-# mockopot — guide for agents
+# mockapot — guide for agents
 
-mockopot is a local mock HTTP server. A service under development points its external API base URLs here instead of the real APIs (Google, Backstage, Stripe, internal services…), so it runs in isolation. You control it through the admin API below; everything a human sees in the dashboard you can read and change with HTTP.
+mockapot is a local mock HTTP server. A service under development points its external API base URLs here instead of the real APIs (Google, Backstage, Stripe, internal services…), so it runs in isolation. You control it through the admin API below; everything a human sees in the dashboard you can read and change with HTTP.
 
 ## This instance (live)
 
@@ -21,7 +21,7 @@ The first source that can answer wins:
 3. **spec**: an OpenAPI 3 / Swagger 2 operation (`<dir>/specs/`) that has an explicit `example`
 4. **llm**: if on, Claude Haiku invents a realistic answer (following the spec schema and status when the path is in a spec) and it is **saved as a stub** (`llm-*.json`). The same request is then instant and identical.
 5. **spec**: data generated from the schema (LLM off)
-6. **miss**: 404 `{"mockopot": "...", "request": "..."}`
+6. **miss**: 404 `{"mockapot": "...", "request": "..."}`
 
 Every request goes to a journal: method, URI, request and response headers and bodies (≤64 KB), source, stub file, status, timings, LLM time, errors.
 

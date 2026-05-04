@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tggo/mockopot/internal/oas"
-	"github.com/tggo/mockopot/internal/stub"
+	"github.com/tggo/mockapot/internal/oas"
+	"github.com/tggo/mockapot/internal/stub"
 )
 
 const petsSpec = `openapi: 3.0.3
