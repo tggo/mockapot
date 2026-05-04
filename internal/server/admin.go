@@ -1,15 +1,80 @@
 package server
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
+	"text/template"
 	"time"
 )
+
+//go:embed llms.md
+var llmsMD string
+
+var llmsTmpl = template.Must(template.New("llms").Parse(llmsMD))
+
+// guide serves llms.md with this instance's live values filled in.
+func (s *Server) guide(w http.ResponseWriter, r *http.Request) {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	on, hint := s.Config()
+	llm := "not configured (start with CERBER_URL + CERBER_API_KEY)"
+	if s.LLM != nil {
+		llm = "configured, **off** (`PUT /__admin/config {\"llm\":true}` to turn on)"
+		if on {
+			llm = "**on**, model `" + s.LLM.Model + "`"
+			if hint != "" {
+				llm += ", hint: " + hint
+			}
+		}
+	}
+	specs := "none"
+	if len(s.Specs) > 0 {
+		names := []string{}
+		for _, sp := range s.Specs {
+			names = append(names, "`"+sp.Name+"`")
+		}
+		specs = strings.Join(names, ", ")
+	}
+	counts := s.Journal.Counts()
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := []string{}
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s %d", k, counts[k]))
+	}
+	cnt := "none yet"
+	if len(parts) > 0 {
+		cnt = strings.Join(parts, " · ")
+	}
+	mode := "mock"
+	if s.Target != nil {
+		mode = "**record**, proxying unknown requests to " + s.Target.String()
+	}
+	var buf bytes.Buffer
+	err := llmsTmpl.Execute(&buf, map[string]any{
+		"Base": scheme + "://" + r.Host, "Mode": mode, "LLM": llm, "Specs": specs,
+		"Stubs": s.Stubs.Len(), "Counts": cnt,
+	})
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Write(buf.Bytes())
+}
 
 //go:embed ui
 var uiFiles embed.FS
@@ -26,6 +91,7 @@ var uiFiles embed.FS
 //	DELETE /__admin/mappings/{file}         delete a stub file
 //	POST   /__admin/reload                  re-read mappings/ from disk
 //	PUT    /__admin/config                  {"llm": bool, "hint": "..."}
+//	GET    /llm.md, /llms.md                guide for agents (live values filled in)
 func (s *Server) adminRoutes() http.Handler {
 	mux := http.NewServeMux()
 
@@ -146,6 +212,10 @@ func (s *Server) adminRoutes() http.Handler {
 		on, hint := s.Config()
 		writeJSON(w, 200, map[string]any{"llm": on, "hint": hint})
 	})
+
+	mux.HandleFunc("GET /llm.md", s.guide)
+	mux.HandleFunc("GET /llms.md", s.guide)
+	mux.HandleFunc("GET /__admin/llms.md", s.guide)
 
 	sub, _ := fs.Sub(uiFiles, "ui")
 	mux.Handle("GET /__ui/", http.StripPrefix("/__ui/", http.FileServerFS(sub)))

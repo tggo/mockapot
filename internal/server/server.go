@@ -62,7 +62,8 @@ type outcome struct {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") {
+	if strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") ||
+		r.URL.Path == "/llm.md" || r.URL.Path == "/llms.md" {
 		s.admin.ServeHTTP(w, r)
 		return
 	}

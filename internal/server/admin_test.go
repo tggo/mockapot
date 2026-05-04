@@ -101,7 +101,27 @@ func TestConfigWithoutLLM(t *testing.T) {
 
 func TestUIServed(t *testing.T) {
 	w := do(setup(t), "GET", "/__ui/", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "MOCKOPOT") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "<title>mockopot</title>") {
 		t.Fatalf("ui: %d", w.Code)
+	}
+}
+
+func TestGuide(t *testing.T) {
+	s := setup(t)
+	do(s, "GET", "/users/1", "")
+	for _, p := range []string{"/llm.md", "/llms.md"} {
+		w := do(s, "GET", p, "")
+		b := w.Body.String()
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/markdown") {
+			t.Fatalf("%s: %d %s", p, w.Code, w.Header().Get("Content-Type"))
+		}
+		for _, want := range []string{"Base URL: `http://example.com`", "B=http://example.com", "`pets.yaml`", "stub 1", "not configured"} {
+			if !strings.Contains(b, want) {
+				t.Fatalf("%s: missing %q", p, want)
+			}
+		}
+	}
+	if n := len(s.Journal.List("", 100)); n != 1 {
+		t.Fatalf("guide leaked into journal: %d", n)
 	}
 }

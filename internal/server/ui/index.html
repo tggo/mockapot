@@ -1,231 +1,345 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MOCKOPOT // control</title>
+<title>mockopot</title>
+<script>
+  // theme before first paint: saved choice, else dark
+  if (localStorage.getItem("mp-theme") === "light") document.documentElement.classList.remove("dark");
+</script>
 <style>
+/* ------------------------------------------------------------------
+   mockopot console
+   Grammar: hairlines + corner ticks, zero radius, no shadows/gradients,
+   one mono font, colour only where it means something:
+     accent (lime)   focus, selection, section anchor, live
+     violet + ◆      anything the LLM produced
+     red / amber     miss·error / 4xx·record   (status)
+     highlighter     source category (stub, spec, rec)
+   ------------------------------------------------------------------ */
 :root{
-  --bg:#07060d; --bg2:#0e0b1a; --panel:#110d20; --line:#2a2145; --dim:#9a92c0; --ui:#6a5f9e; --fg:#e6e1ff;
-  --pink:#ff2bd6; --cyan:#00f0ff; --yellow:#f5ff3b; --green:#39ff88; --orange:#ff8a1f; --red:#ff3860; --violet:#a875ff;
-  --mono: ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+  --paper:#f3f4f1; --panel:#fbfcfa; --panel-main:#ffffff; --panel-side:#eceee9;
+  --ink:#15181c; --side:#15181c; --dim:#545c67; --faint:#b7bdc4; --line:#cfd4da; --ui:#838c97;
+  --acc:#7fb800; --acc-text:#456500; --sel:#eef7d6;
+  --ai:#6d4ee0; --ai-text:#5536c8; --ai-bg:#ece7ff;
+  --red:#d62f43; --red-ink:#fff; --amber:#c98a00; --amber-text:#7a5a00; --green:#1e9e57;
+  --h-gray:#e4e7ea; --h-blue:#dbe9ff; --h-blue-t:#1d4f9c; --h-yel:#fff1b8; --h-yel-t:#7a5a00;
+  --well:#f6f7f4;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
 }
-*{box-sizing:border-box}
-html{color-scheme:dark;scrollbar-color:#4a3f78 #0e0b1a}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.45 var(--mono)}
-body{background:
-  radial-gradient(1200px 500px at 85% -10%,rgba(255,43,214,.13),transparent 60%),
-  radial-gradient(900px 500px at -10% 110%,rgba(0,240,255,.10),transparent 60%),
-  linear-gradient(rgba(0,240,255,.035) 1px,transparent 1px) 0 0/100% 28px,
-  linear-gradient(90deg,rgba(0,240,255,.035) 1px,transparent 1px) 0 0/28px 100%,
-  var(--bg);}
-body::after{content:"";pointer-events:none;position:fixed;inset:0;z-index:99;
-  background:repeating-linear-gradient(0deg,rgba(0,0,0,.09) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
-@media (prefers-reduced-motion:no-preference){ .live-dot{animation:pulse 1.4s infinite} }
-@media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none!important;transition:none!important} }
-@keyframes pulse{50%{opacity:.25}}
-.app{display:grid;grid-template-rows:auto auto 1fr;height:100%;gap:12px;padding:14px 16px}
-
-/* header */
-header{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
-.logo{font-size:20px;font-weight:800;letter-spacing:.14em;color:var(--pink);
-  text-shadow:0 0 8px rgba(255,43,214,.7),2px 0 0 rgba(0,240,255,.6)}
-.logo small{color:var(--cyan);font-size:11px;letter-spacing:.3em;margin-left:8px;text-shadow:0 0 6px rgba(0,240,255,.6)}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto;align-items:center}
-.chip{border:1px solid var(--ui);background:var(--bg2);padding:4px 9px;color:var(--dim);
-  clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}
-.chip b{color:var(--fg);font-weight:600}
-.chip.rec b{color:var(--orange)}
-.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);margin-right:6px;vertical-align:middle}
-.live-dot.off{background:var(--red);box-shadow:0 0 8px var(--red)}
-
-/* llm control */
-.llm{display:flex;align-items:center;gap:8px;border:1px solid rgba(168,117,255,.5);padding:3px 8px;background:rgba(168,117,255,.07)}
-.llm label{color:var(--violet);font-weight:700;letter-spacing:.1em}
-.switch{position:relative;flex:none;width:38px;height:20px;border:1px solid var(--violet);background:var(--bg);cursor:pointer;padding:0}
-.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;background:var(--dim);transition:left .15s,background .15s}
-.switch[aria-checked=true]::after{left:20px;background:var(--violet);box-shadow:0 0 10px var(--violet)}
-.switch:disabled{opacity:.5;cursor:not-allowed}
-.sw-state{min-width:2.4em;font-weight:700;color:var(--dim)}
-.sw-state.on{color:var(--violet)}
-input,textarea,select{background:var(--bg);border:1px solid var(--ui);color:var(--fg);font:inherit;padding:5px 8px;outline:none}
-input:focus,textarea:focus,select:focus,button:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 12px rgba(0,240,255,.35)}
-#hint{width:200px;max-width:100%}
-
-/* counters */
-.tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
-.tile{position:relative;border:1px solid var(--line);background:linear-gradient(180deg,var(--panel),var(--bg2));padding:10px 12px;cursor:pointer;text-align:left;color:inherit;font:inherit;
-  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%)}
-.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c);box-shadow:0 0 12px var(--c)}
-.tile .n{font-size:26px;font-weight:800;color:var(--c);text-shadow:0 0 10px color-mix(in srgb,var(--c) 60%,transparent)}
-.tile .l{color:var(--dim);letter-spacing:.18em;font-size:11px;text-transform:uppercase}
-.tile[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 10%,var(--panel))}
-
-/* main */
-main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;min-height:0}
-.panel{border:1px solid var(--line);background:rgba(17,13,32,.88);display:flex;flex-direction:column;min-height:0}
-.panel-h{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.panel-h h2{margin:0 6px 0 0;font-size:12px;letter-spacing:.25em;color:var(--cyan);text-transform:uppercase}
-.tabs{display:flex;gap:2px}
-.tab{background:none;border:1px solid transparent;color:var(--dim);font:inherit;padding:6px 12px;min-height:28px;cursor:pointer;letter-spacing:.15em;text-transform:uppercase;font-size:11px}
-.tab[aria-selected=true]{color:var(--cyan);border-color:var(--cyan);background:rgba(0,240,255,.08);text-shadow:0 0 6px rgba(0,240,255,.6)}
-.btn{background:var(--bg);border:1px solid var(--ui);color:var(--fg);font:inherit;font-size:11px;padding:4px 10px;cursor:pointer;letter-spacing:.1em;text-transform:uppercase}
-.btn:hover{border-color:var(--pink);color:var(--pink);box-shadow:0 0 10px rgba(255,43,214,.35)}
-.btn.danger:hover{border-color:var(--red);color:var(--red);box-shadow:0 0 10px rgba(255,56,96,.4)}
-.btn.primary{border-color:var(--pink);color:var(--pink)}
-.spacer{flex:1}
-#q{flex:1;min-width:140px}
-.scroll{overflow:auto;min-height:0;flex:1}
-
-/* log table */
-table{width:100%;border-collapse:collapse}
-th{position:sticky;top:0;background:var(--bg2);color:var(--dim);font-weight:500;text-align:left;padding:6px 8px;font-size:11px;letter-spacing:.15em;text-transform:uppercase;border-bottom:1px solid var(--line);z-index:1}
-td{padding:5px 8px;border-bottom:1px solid rgba(42,33,69,.6);white-space:nowrap}
-tbody tr{cursor:pointer}
-tbody tr:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
-tbody tr:hover{background:rgba(0,240,255,.05)}
-tbody tr[aria-selected=true]{background:rgba(255,43,214,.10);box-shadow:inset 3px 0 0 var(--pink)}
-tbody tr.fresh{animation:flash 1.2s ease-out}
-@keyframes flash{from{background:rgba(0,240,255,.22)}}
-td.uri{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis}
-td.num{text-align:right;color:var(--dim)}
-.t{color:var(--dim)}
-.badge{display:inline-block;min-width:44px;text-align:center;padding:1px 6px;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--bg);background:var(--c);text-transform:uppercase}
-.m{font-weight:700}
-.m-GET{color:var(--cyan)}.m-POST{color:var(--green)}.m-PUT,.m-PATCH{color:var(--yellow)}.m-DELETE{color:var(--red)}
-.s2{color:var(--green)}.s3{color:var(--cyan)}.s4{color:var(--yellow)}.s5{color:var(--red)}
-.src-stub{--c:var(--cyan)}.src-spec{--c:var(--green)}.src-llm{--c:var(--violet)}.src-rec{--c:var(--orange)}.src-miss{--c:var(--yellow)}.src-error{--c:var(--red)}
-.empty{padding:40px 20px;text-align:center;color:var(--dim)}
-.empty code{color:var(--cyan)}
-
-/* detail */
-.detail{padding:10px 12px}
-.kv{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;margin:0 0 12px}
-.kv dt{color:var(--dim)}
-.kv dd{margin:0;word-break:break-all}
-h3{font-size:11px;letter-spacing:.25em;color:var(--pink);text-transform:uppercase;margin:14px 0 6px;display:flex;align-items:center;gap:8px}
-h3::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(255,43,214,.5),transparent)}
-pre{margin:0;background:var(--bg);border:1px solid var(--line);padding:10px;overflow:auto;max-height:46vh;white-space:pre-wrap;word-break:break-word}
-.hdrs{width:100%;font-size:12px}
-.hdrs td{white-space:normal;word-break:break-all;padding:2px 8px;border:0}
-.hdrs td:first-child{color:var(--dim);width:1%;white-space:nowrap}
-.j-k{color:var(--cyan)}.j-s{color:var(--green)}.j-n{color:var(--yellow)}.j-b{color:var(--pink)}.j-null{color:var(--dim)}
-.actions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-.note{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
-.err{color:var(--red)}
-
-/* stubs */
-.stub{border-bottom:1px solid rgba(42,33,69,.6);padding:7px 10px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
-.stub .f{color:var(--dim);font-size:11px;overflow-wrap:anywhere}
-.stub .r:focus-visible{outline:2px solid var(--cyan)}
-.btn.armed{border-color:var(--red);color:var(--red);box-shadow:0 0 10px rgba(255,56,96,.4)}
-.stub .r{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#newStub{width:100%;min-height:180px;resize:vertical}
-
-.toast{position:fixed;right:18px;bottom:18px;z-index:100;padding:10px 14px;border:1px solid var(--pink);background:var(--bg2);color:var(--fg);box-shadow:0 0 18px rgba(255,43,214,.4);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
-.toast.show{opacity:1;transform:none}
+html.dark{
+  --paper:#0b0d10; --panel:#101317; --panel-main:#101317; --panel-side:#101317;
+  --ink:#e3e7ec; --side:#9ba3ad; --dim:#98a1ad; --faint:#3d444d; --line:#272c33; --ui:#636c77;
+  --acc:#b6e635; --acc-text:#b6e635; --sel:#171d0c;
+  --ai:#a48dff; --ai-text:#b3a0ff; --ai-bg:#1b1630;
+  --red:#ff5d6c; --red-ink:#1d0306; --amber:#f0b429; --amber-text:#f0b429; --green:#3ddc84;
+  --h-gray:#20252b; --h-blue:#13243d; --h-blue-t:#8fb8ff; --h-yel:#2b2309; --h-yel-t:#f0c95a;
+  --well:#080a0c;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;border-radius:0}
+html,body{margin:0;height:100%}
+body{background:var(--paper);color:var(--ink);font:12.5px/1.5 var(--mono);font-variant-ligatures:none;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:12px 12px;background-position:-1px -1px}
+html.dark body{background-image:linear-gradient(#14171b 1px,transparent 1px),linear-gradient(90deg,#14171b 1px,transparent 1px)}
+html:not(.dark) body{background-image:linear-gradient(#e7e9e4 1px,transparent 1px),linear-gradient(90deg,#e7e9e4 1px,transparent 1px)}
+.num,.tn{font-variant-numeric:tabular-nums}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
-@media (max-width:1000px){
-  main{grid-template-columns:minmax(0,1fr)}
-  .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .chips{margin-left:0}
-  html,body{height:auto}
-  .app{height:auto;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}
-  .scroll{max-height:70vh}
-  #detail{max-height:none}
+.app{display:grid;grid-template-rows:40px auto minmax(0,1fr) 26px;height:100%}
+
+/* ---- top rail ---- */
+.top{display:flex;align-items:center;gap:14px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{font-weight:400;letter-spacing:.02em;white-space:nowrap}
+.brand i{font-style:normal;color:var(--dim)} .brand b{font-weight:800} .brand u{text-decoration:none;color:var(--acc-text);font-weight:800}
+.tele{display:flex;align-items:center;gap:14px;margin-left:auto;color:var(--dim);white-space:nowrap}
+.tele b{color:var(--ink);font-weight:600}
+.k{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.llmctl{display:flex;align-items:center;gap:8px;padding-left:14px;border-left:1px solid var(--line)}
+.llmctl .ai{color:var(--ai-text);font-weight:700}
+#hint{width:220px}
+
+/* ---- inputs / buttons ---- */
+.in{background:var(--panel-main);border:1px solid var(--faint);border-bottom-color:var(--dim);height:24px;padding:0 7px;outline:none}
+.in:focus{outline:2px solid var(--acc);outline-offset:-1px}
+textarea.in{height:auto;padding:6px 8px;resize:vertical;width:100%;min-height:150px;line-height:1.5}
+.b{height:24px;padding:0 9px;background:transparent;border:1px solid var(--ui);cursor:pointer;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.b:hover{border-color:var(--acc)}
+.b:active{transform:translateY(1px)}
+.b-pri{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.b-pri:hover{box-shadow:0 0 0 1px var(--paper),0 0 0 2px var(--acc)}
+.b-bad:hover,.b-bad.armed{background:var(--red);border-color:var(--red);color:var(--red-ink)}
+.b[aria-pressed=true]{background:var(--sel);border-color:var(--acc)}
+.sw{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--ui);background:transparent;cursor:pointer;font-size:10.5px;letter-spacing:.06em}
+.sw i{display:inline-block;width:22px;height:10px;border:1px solid var(--ui);position:relative}
+.sw i::after{content:"";position:absolute;top:1px;left:1px;width:8px;height:6px;background:var(--faint)}
+.sw[aria-checked=true]{border-color:var(--ai)}
+.sw[aria-checked=true] i{border-color:var(--ai)}
+.sw[aria-checked=true] i::after{left:11px;background:var(--ai)}
+.sw:disabled{opacity:.5;cursor:not-allowed}
+
+/* ---- chips ---- */
+.c{display:inline-block;padding:0 5px;font-size:10.5px;line-height:16px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;white-space:nowrap}
+.c-stub{background:var(--h-gray);color:var(--ink)}
+.c-spec{background:var(--h-blue);color:var(--h-blue-t)}
+.c-rec{background:var(--h-yel);color:var(--h-yel-t)}
+.c-llm{background:var(--ai-bg);color:var(--ai-text)}
+.c-miss,.c-error{background:var(--red);color:var(--red-ink)}
+.inv{display:inline-block;background:var(--ink);color:var(--paper);padding:0 5px;font-weight:700;font-size:10.5px;line-height:16px;letter-spacing:.06em}
+.st4{color:var(--amber-text);font-weight:700} .st5{color:var(--red);font-weight:700}
+
+/* ---- panel with corner ticks ---- */
+.panel{--tk:var(--ui);--ts:7px;position:relative;border:1px solid var(--line);background:var(--panel-main);display:flex;flex-direction:column;min-height:0;
+  background-image:
+    linear-gradient(var(--tk),var(--tk)),linear-gradient(var(--tk),var(--tk)),
+    linear-gradient(var(--tk),var(--tk)),linear-gradient(var(--tk),var(--tk)),
+    linear-gradient(var(--tk),var(--tk)),linear-gradient(var(--tk),var(--tk)),
+    linear-gradient(var(--tk),var(--tk)),linear-gradient(var(--tk),var(--tk));
+  background-repeat:no-repeat;
+  background-size:var(--ts) 1px,1px var(--ts),var(--ts) 1px,1px var(--ts),var(--ts) 1px,1px var(--ts),var(--ts) 1px,1px var(--ts);
+  background-position:-1px -1px,-1px -1px,calc(100% + 1px) -1px,calc(100% + 1px) -1px,-1px calc(100% + 1px),-1px calc(100% + 1px),calc(100% + 1px) calc(100% + 1px),calc(100% + 1px) calc(100% + 1px);
+  transition:background-size .14s ease-out}
+@media (hover:hover) and (pointer:fine){.panel:hover{--tk:var(--acc);--ts:20px}}
+.panel.side{background-color:var(--panel-side)}
+html.dark .panel.side{color:var(--side)}
+.h{display:flex;align-items:center;gap:8px;min-height:30px;padding:3px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.h-t{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.h-t::before{content:"";width:3px;height:14px;background:var(--acc)}
+.h .cnt{color:var(--dim);font-weight:400}
+.sp{flex:1}
+.scroll{overflow:auto;min-height:0;flex:1}
+.empty{padding:8px 10px;color:var(--dim)}
+
+/* live freshness dot */
+.fresh{position:relative;display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dim)}
+.fresh.on{background:var(--acc)}
+.fresh.off{background:transparent;border:1px solid var(--dim)}
+.fresh.pulse::after{content:"";position:absolute;inset:-6px;border-radius:50%;background:radial-gradient(circle,var(--acc) 0,transparent 70%);opacity:0;animation:breathe 1.1s ease-out}
+@keyframes breathe{30%{opacity:.55}100%{opacity:0}}
+
+/* ---- summary strip ---- */
+.strip{display:flex;align-items:stretch;margin:12px 12px 0;border:1px solid var(--line);background:var(--panel)}
+.cell{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:6px 14px;border:0;border-right:1px solid var(--line);background:transparent;cursor:pointer;text-align:left;min-width:86px}
+.cell .k{display:flex;gap:5px;align-items:center}
+.cell .n{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}
+.cell:hover{background:var(--sel)}
+.cell[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--acc);background:var(--sel)}
+.cell.bad .n{color:var(--red)}
+.cell.ai .n{color:var(--ai-text)}
+.hbw{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 14px;margin-left:auto;border-left:1px solid var(--line)}
+.hb{display:flex;gap:2px;height:14px}
+.hb i{width:5px;background:var(--line)}
+.hb i.ok{background:var(--green)} .hb i.w{background:var(--amber)} .hb i.x{background:var(--red)} .hb i.ai{background:var(--ai)}
+
+/* ---- layout ---- */
+main{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:12px;padding:12px;min-height:0}
+
+/* traffic table */
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;z-index:1;background:var(--panel-main);text-align:left;font-weight:500;color:var(--dim);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;height:28px;padding:0 8px;border-bottom:1px solid var(--line)}
+td{height:28px;padding:0 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+#rows tr{cursor:pointer}
+#rows tr td:first-child{box-shadow:inset 3px 0 0 var(--rail,transparent)}
+#rows tr.r-llm{--rail:var(--ai)} #rows tr.r-rec{--rail:var(--amber)} #rows tr.r-miss,#rows tr.r-error{--rail:var(--red)}
+#rows tr:hover{background:var(--sel)}
+#rows tr:hover td.uri span{transform:translateX(3px)}
+td.uri span{display:inline-block;transition:transform .12s ease-out}
+#rows tr[aria-selected=true]{background:var(--sel)}
+#rows tr[aria-selected=true] td:last-child{box-shadow:inset -3px 0 0 var(--acc)}
+#rows tr:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+#rows tr.new td{animation:arrive 1s ease-out}
+@keyframes arrive{from{background:var(--sel)}}
+td.t{color:var(--dim);width:1%}
+td.uri{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis}
+td.ms{text-align:right;color:var(--dim);width:1%}
+td.ms.slow{color:var(--ai-text)}
+.m{font-weight:700}
+
+/* stubs list */
+.srow{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:30px;padding:4px 10px;border-bottom:1px solid var(--line)}
+.srow .what{display:flex;gap:8px;min-width:0;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.srow .what span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .f{grid-column:2/4;color:var(--dim);font-size:11px;overflow-wrap:anywhere;margin-top:-4px}
+.srow pre{grid-column:1/-1}
+.srow.hit{background:var(--sel)}
+details.add{border-top:1px solid var(--line)}
+details.add summary{cursor:pointer;padding:6px 10px;color:var(--dim);list-style:none}
+details.add summary::before{content:"▸ "} details.add[open] summary::before{content:"▾ "}
+details.add .body{padding:0 10px 10px}
+
+/* ---- sheet (right) ---- */
+.stabs{display:flex;border-bottom:1px solid var(--line)}
+.stab{flex:1;height:30px;border:0;border-right:1px solid var(--line);background:transparent;cursor:pointer;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.stab:last-child{border-right:0}
+.stab kbd{color:var(--dim);margin-right:4px}
+.stab[aria-selected=true]{background:var(--side);color:var(--paper)}
+.stab[aria-selected=true] kbd{color:inherit}
+.sheet-body{padding:10px}
+.kv{display:grid;grid-template-columns:96px minmax(0,1fr);margin:0 0 10px;border-top:1px solid var(--line)}
+.kv dt,.kv dd{margin:0;padding:4px 0;border-bottom:1px solid var(--line);min-height:28px}
+.kv dt{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);padding-top:6px}
+.kv dd{overflow-wrap:anywhere}
+.kv dd.err{border-left:2px solid var(--red);padding-left:8px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+
+/* check-exchange block */
+.xb{border:1px solid var(--line);border-left:3px solid var(--ink);background:var(--well);margin-bottom:10px}
+.xb.ai{border-left-color:var(--ai)}
+.xl{display:flex;align-items:center;gap:8px;height:26px;padding:0 8px;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.xl::before{content:"›";color:var(--acc-text);font-weight:800}
+.xv{padding:6px 8px;overflow-wrap:anywhere}
+.xv b{font-weight:700}
+.hd{width:100%;font-size:12px}
+.hd td{height:auto;padding:2px 8px;border:0;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.hd td:first-child{color:var(--dim);width:1%;white-space:nowrap}
+.hd tr+tr td{border-top:1px dashed var(--line)}
+pre.code{margin:0;padding:6px 0;overflow:auto;counter-reset:ln;white-space:pre}
+pre.code .ln{display:block;padding:0 8px 0 0}
+pre.code .ln::before{counter-increment:ln;content:counter(ln);display:inline-block;width:34px;padding-right:8px;margin-right:8px;text-align:right;color:var(--faint);border-right:1px solid var(--line);font-variant-numeric:tabular-nums}
+.jk{color:var(--dim)} .jn{color:var(--ui)}
+.note{color:var(--dim)}
+
+/* ---- status rail ---- */
+.status{display:flex;align-items:center;gap:14px;padding:0 12px;border-top:1px solid var(--line);background:var(--panel);color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden}
+kbd{font:inherit;font-size:10.5px}
+.status kbd,.top kbd{background:var(--ink);color:var(--paper);padding:0 4px;font-weight:700}
+
+.toast{position:fixed;right:12px;bottom:38px;z-index:10;padding:6px 10px;border:1px solid var(--ink);border-left:3px solid var(--acc);background:var(--panel-main);opacity:0;transform:translateY(6px);transition:opacity .15s ease-out,transform .15s ease-out;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+
+#llmMobile{display:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+@media (max-width:1100px){
+  /* one column, the page scrolls; each panel gets a real height instead of
+     being squeezed to a sliver by the fixed-height app grid */
+  .app{height:auto;min-height:100%;grid-template-rows:auto auto auto auto}
+  main{grid-template-columns:minmax(0,1fr);min-height:auto}
+  #center{height:60vh;min-height:320px}
+  .sheet{min-height:60vh}
+  pre.code{max-height:70vh}
+  .status{position:sticky;bottom:0;z-index:2;height:26px}
+  .llmctl{display:none}
+  #llmMobile{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
+  #llmMobile .in{flex:1;min-width:0;max-width:360px}
 }
-@media (max-width:560px){
-  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .logo small{display:none}
-  .llm{flex-wrap:wrap;width:100%}
-  header{gap:8px}
-  #hint{flex:1 1 100%;order:5;min-width:0}
-  .llm .note{flex:1;text-align:right}
-  table{min-width:520px}
-  td.uri{min-width:170px}
-  .btn,.tab{min-height:36px}
-  .kv{grid-template-columns:1fr}
-  .kv dt{margin-top:4px}
+@media (max-width:767px){
+  .app{grid-template-rows:auto auto auto 0}
+  #center{height:70vh}
+  .top{flex-wrap:wrap;padding:6px 10px;gap:8px}
+  .tele{margin-left:0;flex-wrap:wrap;gap:10px}
+  .status{display:none}
+  .strip{overflow-x:auto;margin:10px 10px 0}
+  .hbw{display:none}
+  main{padding:10px;gap:10px}
+  .b,.sw,.stab,.in{min-height:44px} .in,textarea.in{font-size:16px}
+  #llmMobile{padding:8px 10px}
+  #llmMobile .in{max-width:none}
+  table{min-width:560px}
 }
 </style>
 </head>
 <body>
 <div class="app">
-  <header>
-    <div class="logo">MOCKOPOT<small>// API SIMULATION GRID</small></div>
-    <div class="chips">
-      <span class="chip"><span class="live-dot off" id="dot"></span><b id="conn">offline</b></span>
-      <span class="chip" id="modeChip">mode <b id="mode">—</b></span>
-      <span class="chip">up <b id="uptime">—</b></span>
-      <span class="chip">stubs <b id="nStubs">—</b></span>
-      <span class="chip" title="" id="specChip">specs <b id="nSpecs">—</b></span>
-      <span class="llm">
-        <label for="llmSw" id="llmLbl">LLM</label>
-        <button class="switch" id="llmSw" role="switch" aria-checked="false" aria-labelledby="llmLbl"></button>
-        <span class="sw-state" id="swState" aria-hidden="true">OFF</span>
-        <input id="hint" placeholder="hint: e.g. Google Calendar API v3" aria-label="LLM hint (saved on Enter or blur)">
+  <header class="top">
+    <span class="brand"><i>mock</i> <u>›</u> <b>POT</b></span>
+    <span class="tele tn">
+      <span title="live stream"><span class="fresh off" id="dot"></span> <span id="conn">offline</span></span>
+      <span><span class="k">mode</span> <b id="mode">—</b></span>
+      <span><span class="k">up</span> <b id="uptime">—</b></span>
+      <span><span class="k">stubs</span> <b id="nStubs">—</b></span>
+      <span id="specChip"><span class="k">specs</span> <b id="nSpecs">—</b></span>
+      <span class="llmctl">
+        <span class="ai">◆ LLM</span>
+        <button class="sw" id="llmSw" role="switch" aria-checked="false" aria-label="LLM fallback"><i></i><span id="swState">OFF</span></button>
+        <input class="in" id="hint" placeholder="hint, e.g. Google Calendar API v3" aria-label="LLM hint (saved on Enter or blur)">
         <span class="note" id="model"></span>
       </span>
-    </div>
+      <button class="b" id="theme" aria-label="Toggle theme">theme</button>
+    </span>
   </header>
 
-  <section class="tiles" aria-label="Requests by source (click to filter)">
-    <button class="tile src-stub" data-src="stub"><div class="n" id="c-stub">0</div><div class="l">stub</div></button>
-    <button class="tile src-spec" data-src="spec"><div class="n" id="c-spec">0</div><div class="l">openapi</div></button>
-    <button class="tile src-llm" data-src="llm"><div class="n" id="c-llm">0</div><div class="l">llm</div></button>
-    <button class="tile src-rec" data-src="rec"><div class="n" id="c-rec">0</div><div class="l">recorded</div></button>
-    <button class="tile src-miss" data-src="miss"><div class="n" id="c-miss">0</div><div class="l">miss</div></button>
-    <button class="tile src-error" data-src="error"><div class="n" id="c-error">0</div><div class="l">error</div></button>
+  <section class="strip tn" aria-label="Requests by source (click to filter)">
+    <button class="cell" data-src=""><span class="k">total</span><span class="n" id="c-all">0</span></button>
+    <button class="cell" data-src="stub"><span class="k"><span class="c c-stub">stub</span></span><span class="n" id="c-stub">0</span></button>
+    <button class="cell" data-src="spec"><span class="k"><span class="c c-spec">spec</span></span><span class="n" id="c-spec">0</span></button>
+    <button class="cell ai" data-src="llm"><span class="k"><span class="c c-llm">◆ llm</span></span><span class="n" id="c-llm">0</span></button>
+    <button class="cell" data-src="rec"><span class="k"><span class="c c-rec">rec</span></span><span class="n" id="c-rec">0</span></button>
+    <button class="cell" data-src="miss"><span class="k">miss</span><span class="n" id="c-miss">0</span></button>
+    <button class="cell" data-src="error"><span class="k">error</span><span class="n" id="c-error">0</span></button>
+    <div class="hbw"><span class="k">last 24</span><div class="hb" id="hb" aria-hidden="true"></div></div>
   </section>
 
   <main>
-    <section class="panel" aria-label="Traffic">
-      <div class="panel-h">
-        <div class="tabs" role="tablist" aria-label="View">
-          <button class="tab" role="tab" id="tab-log" aria-controls="logView" aria-selected="true" data-view="log">Traffic</button>
-          <button class="tab" role="tab" id="tab-stubs" aria-controls="stubView" aria-selected="false" data-view="stubs">Stubs</button>
-        </div>
-        <span class="spacer"></span>
+    <section class="panel" id="center">
+      <div id="llmMobile">
+        <button class="sw" id="llmSw2" role="switch" aria-checked="false" aria-label="LLM fallback"><i></i><span id="swState2">◆ LLM OFF</span></button>
+        <input class="in" id="hint2" placeholder="LLM hint" aria-label="LLM hint">
+      </div>
+      <div class="h">
+        <span class="h-t" role="tablist" aria-label="View">
+          <button class="b" role="tab" id="tab-log" aria-controls="logView" aria-selected="true" data-view="log" aria-pressed="true"><kbd>t</kbd> traffic</button>
+          <button class="b" role="tab" id="tab-stubs" aria-controls="stubView" aria-selected="false" data-view="stubs" aria-pressed="false"><kbd>s</kbd> stubs</button>
+        </span>
+        <span class="cnt tn" id="shown"></span>
+        <span class="sp"></span>
         <span id="logTools" style="display:contents">
-          <input id="q" placeholder="filter  ( / )" aria-label="Filter requests">
-          <button class="btn" id="pause" aria-pressed="false">Pause</button>
-          <button class="btn danger" id="clear">Clear</button>
+          <input class="in" id="q" placeholder="filter  /" aria-label="Filter requests">
+          <button class="b" id="pause" aria-pressed="false">pause</button>
+          <button class="b b-bad" id="clear">clear</button>
         </span>
-        <span id="stubTools" style="display:none">
-          <button class="btn" id="reload">Reload from disk</button>
-        </span>
+        <span id="stubTools" style="display:none"><button class="b" id="reload">reload from disk</button></span>
       </div>
       <div class="scroll" id="logView" role="tabpanel" aria-labelledby="tab-log">
         <table>
-          <thead><tr><th>time</th><th>src</th><th>code</th><th>method</th><th>path</th><th style="text-align:right">ms</th></tr></thead>
+          <thead><tr><th>time</th><th>source</th><th>code</th><th>method</th><th>path</th><th style="text-align:right">ms</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
-        <div class="empty" id="logEmpty">Waiting for traffic.<br><br>Point your service's base URL at <code id="selfUrl"></code></div>
+        <div class="empty" id="logEmpty">no traffic yet — point the service's base URL at <b id="selfUrl"></b></div>
       </div>
       <div class="scroll" id="stubView" role="tabpanel" aria-labelledby="tab-stubs" hidden>
         <div id="stubs"></div>
-        <div class="detail">
-          <h3>New stub</h3>
-          <textarea id="newStub" spellcheck="false" aria-label="New stub JSON">{
+        <details class="add">
+          <summary>new stub · WireMock JSON</summary>
+          <div class="body">
+            <textarea class="in" id="newStub" spellcheck="false" aria-label="New stub JSON">{
   "request":  { "method": "GET", "urlPath": "/v1/hello" },
-  "response": { "status": 200, "jsonBody": { "hello": "night city" } }
+  "response": { "status": 200, "jsonBody": { "hello": "world" } }
 }</textarea>
-          <div class="actions" style="margin-top:6px"><button class="btn primary" id="addStub">Save stub</button><span class="note" id="addMsg"></span></div>
-        </div>
+            <div class="acts" style="margin-top:6px"><button class="b b-pri" id="addStub">save stub</button><span class="note" id="addMsg"></span></div>
+          </div>
+        </details>
       </div>
     </section>
 
-    <section class="panel" aria-label="Request detail">
-      <div class="panel-h"><h2>Inspect</h2><span class="spacer"></span><span class="note" id="selInfo"></span></div>
-      <div class="scroll detail" id="detail" aria-live="polite"><div class="empty">Select a request to see headers, bodies and which source answered it.</div></div>
+    <section class="panel side sheet" aria-label="Request detail">
+      <div class="h"><span class="h-t">inspect</span><span class="cnt tn" id="selInfo"></span><span class="sp"></span></div>
+      <div class="stabs" role="tablist" aria-label="Detail">
+        <button class="stab" role="tab" data-tab="meta" aria-selected="true"><kbd>m</kbd>meta</button>
+        <button class="stab" role="tab" data-tab="req" aria-selected="false"><kbd>r</kbd>request</button>
+        <button class="stab" role="tab" data-tab="resp" aria-selected="false"><kbd>o</kbd>response</button>
+      </div>
+      <div class="scroll sheet-body" id="detail" aria-live="polite"><div class="empty">select a request</div></div>
     </section>
   </main>
+
+  <footer class="status">
+    <span><kbd>/</kbd> filter</span><span><kbd>j</kbd><kbd>k</kbd> move</span><span><kbd>t</kbd><kbd>s</kbd> view</span>
+    <span><kbd>m</kbd><kbd>r</kbd><kbd>o</kbd> sheet</span><span><kbd>p</kbd> pause</span><span><kbd>l</kbd> llm</span>
+    <span class="sp"></span><span id="foot"></span>
+  </footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 "use strict";
+/* All request data (URIs, headers, bodies) is untrusted: it only ever goes
+   into the page through textContent / DOM nodes, never innerHTML. */
 const $ = (id) => document.getElementById(id);
 const api = (path, opt = {}) => fetch("/__admin" + path, opt).then(async (r) => {
   const j = await r.json().catch(() => ({}));
@@ -242,74 +356,109 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); };
 
-const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [] };
+const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [], tab: "meta" };
 const MAX = 500;
+const SOURCES = ["stub", "spec", "llm", "rec", "miss", "error"];
 $("selfUrl").textContent = location.origin;
 
+/* ---------- theme ---------- */
+$("theme").onclick = () => {
+  const dark = document.documentElement.classList.toggle("dark");
+  localStorage.setItem("mp-theme", dark ? "dark" : "light");
+};
+
 /* ---------- status ---------- */
-function fmtUp(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h${m}m` : m ? `${m}m${s % 60}s` : `${s}s`; }
+function fmtUp(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; }
+function setCounts(c) {
+  let all = 0;
+  for (const k of SOURCES) { const n = c[k] || 0; all += n; $("c-" + k).textContent = n; }
+  $("c-all").textContent = all;
+  for (const k of ["miss", "error"]) $("c-" + k).closest(".cell").classList.toggle("bad", (c[k] || 0) > 0);
+}
 async function loadStatus() {
   try {
     const s = await api("/status");
-    $("mode").textContent = s.mode; $("modeChip").classList.toggle("rec", s.mode !== "mock");
+    $("mode").textContent = s.mode; $("mode").style.color = s.mode === "mock" ? "" : "var(--amber-text)";
     $("uptime").textContent = fmtUp(s.uptimeSec);
     $("nStubs").textContent = s.mappings;
-    $("nSpecs").textContent = s.specs.length; $("specChip").title = s.specs.join("\n") || "no specs in mocks/specs";
-    const sw = $("llmSw");
-    sw.disabled = !s.llm.configured;
-    sw.title = s.llm.configured ? "" : "start with CERBER_URL + CERBER_API_KEY to enable";
-    sw.setAttribute("aria-checked", s.llm.on);
-    $("swState").textContent = s.llm.on ? "ON" : "OFF"; $("swState").classList.toggle("on", s.llm.on);
-    if (document.activeElement !== $("hint")) $("hint").value = s.llm.hint || "";
-    $("model").textContent = s.llm.configured ? s.llm.model : "not configured";
-    for (const k of ["stub", "spec", "llm", "rec", "miss", "error"]) $("c-" + k).textContent = s.counts[k] || 0;
-  } catch (e) { /* conn chip shows it */ }
+    $("nSpecs").textContent = s.specs.length; $("specChip").title = s.specs.join("\n") || "no specs in <dir>/specs";
+    for (const sw of [$("llmSw"), $("llmSw2")]) {
+      sw.disabled = !s.llm.configured;
+      sw.title = s.llm.configured ? "" : "start with CERBER_URL + CERBER_API_KEY to enable";
+      sw.setAttribute("aria-checked", String(s.llm.on));
+    }
+    $("swState").textContent = s.llm.on ? "ON" : "OFF";
+    $("swState2").textContent = "◆ LLM " + (s.llm.on ? "ON" : "OFF");
+    for (const h of [$("hint"), $("hint2")]) if (document.activeElement !== h) h.value = s.llm.hint || "";
+    $("model").textContent = s.llm.configured ? s.llm.model : "no key";
+    $("foot").textContent = (s.llm.configured ? "◆ " + s.llm.model + " · " : "") + s.specs.length + " specs · " + s.mappings + " stubs";
+    setCounts(s.counts);
+  } catch (e) { /* the live dot shows it */ }
 }
-$("llmSw").onclick = async () => {
-  const on = $("llmSw").getAttribute("aria-checked") !== "true";
-  try { await api("/config", { method: "PUT", body: JSON.stringify({ llm: on }) }); toast(on ? "LLM online" : "LLM offline"); }
+async function setLLM(on) {
+  try { await api("/config", { method: "PUT", body: JSON.stringify({ llm: on }) }); toast(on ? "◆ LLM on" : "LLM off"); }
   catch (e) { toast("✗ " + e.message); }
   loadStatus();
-};
-$("hint").onchange = async () => {
-  try { await api("/config", { method: "PUT", body: JSON.stringify({ hint: $("hint").value }) }); toast("hint saved"); }
+}
+for (const sw of [$("llmSw"), $("llmSw2")]) sw.onclick = () => setLLM(sw.getAttribute("aria-checked") !== "true");
+for (const h of [$("hint"), $("hint2")]) h.onchange = async () => {
+  try { await api("/config", { method: "PUT", body: JSON.stringify({ hint: h.value }) }); toast("hint saved"); }
   catch (e) { toast("✗ " + e.message); }
 };
 
 /* ---------- traffic ---------- */
-const time = (iso) => new Date(iso).toLocaleTimeString([], { hour12: false }) + "." + String(new Date(iso).getMilliseconds()).padStart(3, "0");
+const time = (iso) => { const d = new Date(iso); return d.toLocaleTimeString([], { hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0"); };
+const srcLabel = (s) => s === "llm" ? "◆ llm" : s;
 function matches(e) {
   if (state.source && e.source !== state.source) return false;
   if (!state.q) return true;
-  const q = state.q.toLowerCase();
-  return (e.method + " " + e.uri + " " + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(q);
+  return (e.method + " " + e.uri + " " + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
 }
-function row(e, fresh) {
-  const tr = el("tr", { "data-id": e.id, tabindex: "0", "aria-selected": String(state.selected === e.id), class: fresh ? "fresh" : "" },
-    el("td", { class: "t", text: time(e.time) }),
-    el("td", {}, el("span", { class: "badge src-" + e.source, text: e.source })),
-    el("td", { class: "s" + String(e.status)[0], text: e.status }),
+function row(e, isNew) {
+  const st = String(e.status)[0];
+  const tr = el("tr", { "data-id": e.id, tabindex: "0", "aria-selected": String(state.selected === e.id), class: "r-" + e.source + (isNew ? " new" : "") },
+    el("td", { class: "t tn", text: time(e.time) }),
+    el("td", {}, el("span", { class: "c c-" + e.source, text: srcLabel(e.source) })),
+    el("td", { class: "tn" + (st === "4" ? " st4" : st === "5" ? " st5" : ""), text: e.status }),
     el("td", { class: "m m-" + e.method, text: e.method }),
-    el("td", { class: "uri", text: e.uri, title: e.uri }),
-    el("td", { class: "num", text: e.durationMs.toFixed(e.durationMs < 10 ? 1 : 0) }));
-  const open = () => { select(e.id); if (matchMedia("(max-width:1000px)").matches) $("detail").closest(".panel").scrollIntoView({ behavior: "smooth" }); };
+    el("td", { class: "uri", title: e.uri }, el("span", { text: e.uri })),
+    el("td", { class: "ms tn" + (e.llmMs ? " slow" : ""), text: e.durationMs.toFixed(e.durationMs < 10 ? 1 : 0) }));
+  const open = () => { select(e.id); if (matchMedia("(max-width:1100px)").matches) document.querySelector(".sheet").scrollIntoView({ behavior: "smooth" }); };
   tr.onclick = open;
   tr.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } };
   return tr;
 }
+function shown() {
+  const n = $("rows").children.length;
+  $("shown").textContent = state.source || state.q ? n + " of " + state.entries.length : String(state.entries.length);
+}
 function render() {
   const tb = $("rows"); tb.replaceChildren();
-  const list = state.entries.filter(matches);
-  for (const e of list) tb.append(row(e, false));
+  for (const e of state.entries) if (matches(e)) tb.append(row(e, false));
   $("logEmpty").hidden = state.entries.length > 0;
+  shown(); heartbeat();
+}
+function heartbeat() {
+  const hb = $("hb"); hb.replaceChildren();
+  const last = state.entries.slice(0, 24).reverse();
+  for (let i = 0; i < 24; i++) {
+    const e = last[i - (24 - last.length)];
+    let cls = "";
+    if (e) cls = e.source === "miss" || e.source === "error" || e.status >= 500 ? "x" : e.status >= 400 ? "w" : e.source === "llm" ? "ai" : "ok";
+    hb.append(el("i", { class: cls, title: e ? e.method + " " + e.uri + " · " + e.status : "" }));
+  }
 }
 function push(e) {
   state.entries.unshift(e); state.byId.set(e.id, e);
   if (state.entries.length > MAX) state.byId.delete(state.entries.pop().id);
   if (matches(e)) $("rows").prepend(row(e, true));
-  const last = $("rows").children[MAX]; if (last) last.remove();
+  const extra = $("rows").children[MAX]; if (extra) extra.remove();
   $("logEmpty").hidden = true;
   const c = $("c-" + e.source); if (c) c.textContent = +c.textContent + 1;
+  $("c-all").textContent = +$("c-all").textContent + 1;
+  if (e.source === "miss" || e.source === "error") c.closest(".cell").classList.add("bad");
+  shown(); heartbeat();
+  const d = $("dot"); d.classList.remove("pulse"); void d.offsetWidth; d.classList.add("pulse");
 }
 async function loadLog() {
   const list = await api("/requests?limit=" + MAX);
@@ -317,61 +466,70 @@ async function loadLog() {
   render();
 }
 $("q").oninput = () => { state.q = $("q").value.trim(); render(); };
-document.querySelectorAll(".tile").forEach((t) => t.onclick = () => {
-  state.source = state.source === t.dataset.src ? "" : t.dataset.src;
-  document.querySelectorAll(".tile").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.src === state.source)));
+document.querySelectorAll(".cell").forEach((c) => c.onclick = () => {
+  state.source = state.source === c.dataset.src ? "" : c.dataset.src;
+  document.querySelectorAll(".cell").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.src === state.source && state.source !== "")));
   showView("log"); render();
 });
-$("pause").onclick = () => {
+function togglePause() {
   state.paused = !state.paused;
-  $("pause").setAttribute("aria-pressed", state.paused); $("pause").textContent = state.paused ? `Resume (${state.buffer.length})` : "Pause";
+  $("pause").setAttribute("aria-pressed", String(state.paused));
+  $("pause").textContent = state.paused ? `resume · ${state.buffer.length}` : "pause";
   if (!state.paused) { state.buffer.reverse().forEach(push); state.buffer = []; }
+}
+$("pause").onclick = togglePause;
+$("clear").onclick = async () => {
+  const b = $("clear");
+  if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "confirm?"; b._t = setTimeout(() => { b.classList.remove("armed"); b.textContent = "clear"; }, 3000); return; }
+  clearTimeout(b._t); b.classList.remove("armed"); b.textContent = "clear";
+  await api("/requests", { method: "DELETE" }); state.entries = []; state.byId.clear(); render(); loadStatus(); toast("journal cleared");
 };
-$("clear").onclick = async () => { await api("/requests", { method: "DELETE" }); state.entries = []; state.byId.clear(); render(); loadStatus(); toast("journal cleared"); };
 
 /* ---------- live stream ---------- */
 function connect() {
   const es = new EventSource("/__admin/events");
-  es.onopen = () => { $("dot").classList.remove("off"); $("conn").textContent = "live"; loadLog(); loadStatus(); };
-  es.onerror = () => { $("dot").classList.add("off"); $("conn").textContent = "reconnecting"; };
+  es.onopen = () => { $("dot").className = "fresh on"; $("conn").textContent = "live"; loadLog(); loadStatus(); };
+  es.onerror = () => { $("dot").className = "fresh off"; $("conn").textContent = "offline"; };
   es.onmessage = (m) => {
     const e = JSON.parse(m.data);
-    if (state.paused) { state.buffer.unshift(e); $("pause").textContent = `Resume (${state.buffer.length})`; return; }
+    if (state.paused) { state.buffer.unshift(e); $("pause").textContent = `resume · ${state.buffer.length}`; return; }
     push(e);
     if (e.source === "llm" || e.source === "rec") loadStatus();
   };
 }
 
-/* ---------- detail ---------- */
-function jsonNode(text) {
-  const pre = el("pre");
-  let v; try { v = JSON.parse(text); } catch { pre.textContent = text || "(empty)"; return pre; }
-  const walk = (x, ind) => {
-    const pad = "  ".repeat(ind);
-    if (x === null) return pre.append(el("span", { class: "j-null", text: "null" }));
-    if (Array.isArray(x)) {
-      if (!x.length) return pre.append("[]");
-      pre.append("[\n");
-      x.forEach((y, i) => { pre.append(pad + "  "); walk(y, ind + 1); pre.append(i < x.length - 1 ? ",\n" : "\n"); });
-      return pre.append(pad + "]");
-    }
-    if (typeof x === "object") {
-      const ks = Object.keys(x); if (!ks.length) return pre.append("{}");
-      pre.append("{\n");
-      ks.forEach((k, i) => { pre.append(pad + "  ", el("span", { class: "j-k", text: JSON.stringify(k) }), ": "); walk(x[k], ind + 1); pre.append(i < ks.length - 1 ? ",\n" : "\n"); });
-      return pre.append(pad + "}");
-    }
-    const cls = typeof x === "string" ? "j-s" : typeof x === "number" ? "j-n" : "j-b";
-    pre.append(el("span", { class: cls, text: JSON.stringify(x) }));
-  };
-  walk(v, 0); return pre;
+/* ---------- sheet ---------- */
+function codeBlock(text) {
+  const pre = el("pre", { class: "code tn" });
+  let v, isJSON = true;
+  try { v = JSON.parse(text); } catch { isJSON = false; }
+  const lines = isJSON ? JSON.stringify(v, null, 2).split("\n") : String(text || "").split("\n");
+  for (const ln of lines) {
+    const span = el("span", { class: "ln" });
+    const m = isJSON && ln.match(/^(\s*)("(?:[^"\\]|\\.)*")(: )(.*)$/);
+    if (m) span.append(m[1], el("span", { class: "jk", text: m[2] }), m[3], valNode(m[4]));
+    else span.append(isJSON ? valNode(ln) : ln);
+    pre.append(span);
+  }
+  return { pre, isJSON, keys: isJSON && v && typeof v === "object" ? Object.keys(v).length : 0, lines: lines.length };
 }
-function headers(h) {
-  const t = el("table", { class: "hdrs" });
+function valNode(s) { return /^\s*null,?$/.test(s) ? el("span", { class: "jn", text: s }) : document.createTextNode(s); }
+function headerTable(h) {
   const ks = Object.keys(h || {}).sort();
-  if (!ks.length) return el("div", { class: "note", text: "(none)" });
+  if (!ks.length) return el("div", { class: "xv note", text: "—" });
+  const t = el("table", { class: "hd" });
   for (const k of ks) t.append(el("tr", {}, el("td", { text: k }), el("td", { text: h[k].join(", ") })));
   return t;
+}
+function bodyBlock(label, text, ai) {
+  const box = el("div", { class: "xb" + (ai ? " ai" : "") });
+  if (!text) { box.append(el("div", { class: "xl", text: label + " · empty" })); return box; }
+  const c = codeBlock(text);
+  const copy = el("button", { class: "b", text: "copy", style: "margin-left:auto;height:20px" });
+  copy.onclick = () => navigator.clipboard.writeText(text).then(() => toast("copied"));
+  const lbl = el("div", { class: "xl" }, label + (c.isJSON ? " · json · " + (c.keys ? c.keys + " keys" : c.lines + " lines") : " · text · " + text.length + " chars"), copy);
+  box.append(lbl, c.pre);
+  return box;
 }
 function curl(e) {
   const skip = new Set(["Accept-Encoding", "Content-Length", "Connection", "User-Agent"]);
@@ -380,48 +538,71 @@ function curl(e) {
   if (e.reqBody) c += ` \\\n  --data '${e.reqBody.replaceAll("'", "'\\''")}'`;
   return c;
 }
-async function select(id) {
+function size(s) { const n = new Blob([s || ""]).size; return n < 1024 ? n + " B" : (n / 1024).toFixed(1) + " KB"; }
+function showTab(t) {
+  state.tab = t;
+  document.querySelectorAll(".stab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
+  if (state.selected != null) select(state.selected, true);
+}
+document.querySelectorAll(".stab").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+
+async function select(id, keepScroll) {
   state.selected = id;
   document.querySelectorAll("#rows tr").forEach((tr) => tr.setAttribute("aria-selected", String(+tr.dataset.id === id)));
   const e = state.byId.get(id) || await api("/requests/" + id).catch(() => null);
-  const d = $("detail"); d.replaceChildren(); d.scrollTop = 0;
-  if (!e) { d.append(el("div", { class: "empty", text: "Request no longer in the journal." })); return; }
+  const d = $("detail"); d.replaceChildren(); if (!keepScroll) d.scrollTop = 0;
+  if (!e) { d.append(el("div", { class: "empty", text: "request no longer in the journal" })); return; }
   $("selInfo").textContent = "#" + e.id;
-  const actions = el("div", { class: "actions" });
-  const bCurl = el("button", { class: "btn", text: "Copy curl" });
-  bCurl.onclick = () => navigator.clipboard.writeText(curl(e)).then(() => toast("curl copied"));
-  actions.append(bCurl);
-  if (e.source !== "stub" && e.source !== "llm" && e.source !== "rec" && e.status) {
-    const bPin = el("button", { class: "btn primary", text: "Pin as stub" });
-    bPin.title = "Freeze this exact response into a stub file";
-    bPin.onclick = () => pin(e);
-    actions.append(bPin);
+  const ct = ((e.respHeaders || {})["Content-Type"] || [""])[0];
+  const ai = e.source === "llm";
+
+  if (state.tab === "meta") {
+    const acts = el("div", { class: "acts" });
+    const bCurl = el("button", { class: "b", text: "copy curl" });
+    bCurl.onclick = () => navigator.clipboard.writeText(curl(e)).then(() => toast("curl copied"));
+    acts.append(bCurl);
+    if (!["stub", "llm", "rec"].includes(e.source) && e.status) {
+      const bPin = el("button", { class: "b b-pri", text: "pin as stub", title: "freeze this exact response into a stub file" });
+      bPin.onclick = () => pin(e); acts.append(bPin);
+    }
+    if (e.mapping) {
+      const bStub = el("button", { class: "b", text: "show stub ›" });
+      bStub.onclick = () => { showView("stubs", e.mapping); };
+      acts.append(bStub);
+    }
+    const kv = el("dl", { class: "kv tn" });
+    const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; const dd = el("dd", { class: cls || "" }); typeof v === "string" || typeof v === "number" ? dd.textContent = v : dd.append(v); kv.append(el("dt", { text: k }), dd); };
+    add("source", el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }));
+    add("stub file", e.mapping);
+    add("detail", e.detail, e.source === "error" || /failed/.test(e.detail || "") ? "err" : "");
+    add("status", e.status);
+    add("total", e.durationMs.toFixed(1) + " ms");
+    add("◆ llm", e.llmMs ? e.llmMs.toFixed(0) + " ms" : "");
+    add("time", new Date(e.time).toISOString());
+    add("host", e.host); add("client", e.remote);
+    if (e.truncated) add("note", "body over 64 KB, stored truncated");
+    d.append(acts, kv,
+      el("div", { class: "xb" + (ai ? " ai" : "") },
+        el("div", { class: "xl", text: "request" }),
+        el("div", { class: "xv" }, el("span", { class: "inv", text: e.method }), " ", el("b", { text: e.uri })),
+        el("div", { class: "xl", text: "response" }),
+        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody), e.durationMs.toFixed(0) + " ms", ct].filter(Boolean).join(" · ") }))));
+  } else if (state.tab === "req") {
+    d.append(
+      el("div", { class: "xb" }, el("div", { class: "xl", text: "request" }),
+        el("div", { class: "xv" }, el("span", { class: "inv", text: e.method }), " ", el("b", { text: e.uri })),
+        el("div", { class: "xl", text: "headers · " + Object.keys(e.reqHeaders || {}).length }), headerTable(e.reqHeaders)),
+      bodyBlock("body", e.reqBody, false));
+  } else {
+    d.append(
+      el("div", { class: "xb" + (ai ? " ai" : "") }, el("div", { class: "xl", text: "response" + (ai ? " · ◆ generated" : "") }),
+        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody), ct].filter(Boolean).join(" · ") })),
+        el("div", { class: "xl", text: "headers · " + Object.keys(e.respHeaders || {}).length }), headerTable(e.respHeaders)),
+      bodyBlock("body", e.respBody, ai));
   }
-  if (e.mapping) {
-    const bStub = el("button", { class: "btn", text: "Show stub" });
-    bStub.onclick = () => { showView("stubs"); setTimeout(() => { const n = document.querySelector(`[data-file="${CSS.escape(e.mapping)}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.classList.add("fresh"); } }, 50); };
-    actions.append(bStub);
-  }
-  const meta = el("dl", { class: "kv" });
-  const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; meta.append(el("dt", { text: k }), el("dd", { text: v, class: cls || "" })); };
-  add("answered by", e.source.toUpperCase(), "src-" + e.source);
-  meta.lastChild.style.color = "var(--c)";
-  add("stub file", e.mapping);
-  add("detail", e.detail, e.source === "error" || /failed/.test(e.detail || "") ? "err" : "");
-  add("status", e.status);
-  add("total", e.durationMs.toFixed(1) + " ms");
-  add("llm", e.llmMs ? e.llmMs.toFixed(0) + " ms" : "");
-  add("time", new Date(e.time).toISOString());
-  add("host", e.host); add("client", e.remote);
-  if (e.truncated) add("note", "body over 64 KB, stored truncated");
-  d.append(actions, meta,
-    el("h3", { text: "Request" }), el("div", { class: "note", text: e.method + " " + e.uri }), headers(e.reqHeaders),
-    ...(e.reqBody ? [el("h3", { text: "Request body" }), jsonNode(e.reqBody)] : []),
-    el("h3", { text: "Response headers" }), headers(e.respHeaders),
-    el("h3", { text: "Response body" }), jsonNode(e.respBody));
 }
 async function pin(e) {
-  const ct = (e.respHeaders && e.respHeaders["Content-Type"] || [""])[0];
+  const ct = ((e.respHeaders || {})["Content-Type"] || [""])[0];
   const resp = { status: e.status, headers: ct ? { "Content-Type": ct } : {} };
   try { resp.jsonBody = JSON.parse(e.respBody); } catch { resp.body = e.respBody || ""; }
   try {
@@ -431,64 +612,75 @@ async function pin(e) {
 }
 
 /* ---------- stubs ---------- */
-function showView(v) {
-  document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.view === v)));
+function showView(v, focusFile) {
+  document.querySelectorAll("[data-view]").forEach((t) => { const on = t.dataset.view === v; t.setAttribute("aria-selected", String(on)); t.setAttribute("aria-pressed", String(on)); });
   $("logView").hidden = v !== "log"; $("stubView").hidden = v !== "stubs";
   $("logTools").style.display = v === "log" ? "contents" : "none";
   $("stubTools").style.display = v === "stubs" ? "contents" : "none";
-  if (v === "stubs") loadStubs();
+  if (v === "stubs") loadStubs(focusFile); else shown();
 }
-document.querySelectorAll(".tab").forEach((t) => t.onclick = () => showView(t.dataset.view));
+document.querySelectorAll("[data-view]").forEach((t) => t.onclick = () => showView(t.dataset.view));
 function matcher(rq) {
-  return rq.url || rq.urlPath || (rq.urlPattern && "~" + rq.urlPattern) || (rq.urlPathPattern && "~" + rq.urlPathPattern) || "*";
+  return rq.url || rq.urlPath || (rq.urlPattern && "~ " + rq.urlPattern) || (rq.urlPathPattern && "~ " + rq.urlPathPattern) || "*";
 }
-async function loadStubs() {
+async function loadStubs(focusFile) {
   const list = await api("/mappings");
   const box = $("stubs"); box.replaceChildren();
-  if (!list.length) box.append(el("div", { class: "empty", text: "No stubs yet. Add one below, pin a response, or turn the LLM on." }));
+  $("shown").textContent = String(list.length);
+  if (!list.length) box.append(el("div", { class: "empty", text: "no stubs — add one below, pin a response, or turn the LLM on" }));
   for (const { file, mapping } of list) {
     const origin = file.split("-")[0];
-    const src = { llm: "llm", rec: "rec", api: "stub" }[origin] || "stub";
-    const rq = mapping.request;
-    const del = el("button", { class: "btn danger", text: "Delete", "aria-label": "Delete " + file });
-    const disarm = () => { clearTimeout(del._t); del.dataset.armed = ""; del.textContent = "Delete"; del.classList.remove("armed"); del.setAttribute("aria-label", "Delete " + file); };
+    const src = { llm: "llm", rec: "rec" }[origin] || "stub";
+    const rq = mapping.request, st = String(mapping.response.status || 200);
+    const del = el("button", { class: "b b-bad", text: "delete", "aria-label": "Delete " + file });
+    const disarm = () => { clearTimeout(del._t); del.classList.remove("armed"); del.textContent = "delete"; del.setAttribute("aria-label", "Delete " + file); };
     del.onblur = disarm;
     del.onclick = async () => {
-      if (del.dataset.armed !== "1") {
-        del.dataset.armed = "1"; del.textContent = "Confirm?"; del.classList.add("armed");
-        del.setAttribute("aria-label", "Confirm delete " + file); toast("press again to delete " + file);
+      if (!del.classList.contains("armed")) {
+        del.classList.add("armed"); del.textContent = "confirm?"; del.setAttribute("aria-label", "Confirm delete " + file);
         del._t = setTimeout(disarm, 4000); return;
       }
       try { await api("/mappings/" + encodeURIComponent(file), { method: "DELETE" }); toast("deleted " + file); loadStubs(); loadStatus(); } catch (e) { toast("✗ " + e.message); }
     };
-    const pre = jsonNode(JSON.stringify(mapping)); pre.hidden = true; pre.style.gridColumn = "1 / -1";
-    const line = el("div", { class: "r" }, el("span", { class: "m m-" + (rq.method || "ANY"), text: (rq.method || "ANY") + " " }), matcher(rq) + "  → " + mapping.response.status);
-    line.style.cursor = "pointer"; line.title = "show JSON"; line.tabIndex = 0; line.setAttribute("role", "button"); line.setAttribute("aria-expanded", "false");
-    const flip = () => { pre.hidden = !pre.hidden; line.setAttribute("aria-expanded", String(!pre.hidden)); };
-    line.onclick = flip; line.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); flip(); } };
-    box.append(el("div", { class: "stub", "data-file": file },
-      el("span", { class: "badge src-" + src, text: origin.length <= 4 ? origin : "file" }),
-      el("div", {}, line, el("div", { class: "f", text: file })), del, pre));
+    const pre = codeBlock(JSON.stringify(mapping)).pre; pre.hidden = true;
+    const what = el("button", { class: "what", "aria-expanded": "false", title: "show JSON" },
+      el("span", { class: "m m-" + (rq.method || "ANY"), text: rq.method || "ANY" }),
+      el("span", { class: "tn" + (st[0] === "4" ? " st4" : st[0] === "5" ? " st5" : ""), text: st }),
+      el("span", { text: matcher(rq) }));
+    what.onclick = () => { pre.hidden = !pre.hidden; what.setAttribute("aria-expanded", String(!pre.hidden)); };
+    const r = el("div", { class: "srow", "data-file": file },
+      el("span", {}, el("span", { class: "c c-" + src, text: srcLabel(src) })), what, del,
+      el("div", { class: "f", text: file }), pre);
+    box.append(r);
+    if (file === focusFile) { r.classList.add("hit"); pre.hidden = false; what.setAttribute("aria-expanded", "true"); setTimeout(() => r.scrollIntoView({ block: "center" }), 0); }
   }
 }
 $("reload").onclick = async () => { try { const r = await api("/reload", { method: "POST" }); toast(r.mappings + " stubs loaded"); loadStubs(); loadStatus(); } catch (e) { toast("✗ " + e.message); } };
 $("addStub").onclick = async () => {
-  $("addMsg").textContent = "";
-  try { JSON.parse($("newStub").value); } catch (e) { $("addMsg").textContent = "✗ not JSON: " + e.message; $("addMsg").className = "note err"; return; }
-  try { const r = await api("/mappings", { method: "POST", body: $("newStub").value }); $("addMsg").className = "note"; $("addMsg").textContent = "saved " + r.file; loadStubs(); loadStatus(); }
-  catch (e) { $("addMsg").className = "note err"; $("addMsg").textContent = "✗ " + e.message; }
+  const msg = $("addMsg"); msg.textContent = ""; msg.style.color = "";
+  try { JSON.parse($("newStub").value); } catch (e) { msg.textContent = "✗ not JSON: " + e.message; msg.style.color = "var(--red)"; return; }
+  try { const r = await api("/mappings", { method: "POST", body: $("newStub").value }); msg.textContent = "saved " + r.file; loadStubs(); loadStatus(); }
+  catch (e) { msg.textContent = "✗ " + e.message; msg.style.color = "var(--red)"; }
 };
 
-/* keyboard: j/k move, / focuses filter */
+/* ---------- keyboard ---------- */
 document.addEventListener("keydown", (ev) => {
   if (ev.target.matches("input,textarea")) { if (ev.key === "Escape") ev.target.blur(); return; }
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-  if (ev.key === "/") { ev.preventDefault(); showView("log"); $("q").focus(); return; }
-  if (ev.key !== "j" && ev.key !== "k") return;
+  const k = ev.key;
+  if (k === "/") { ev.preventDefault(); showView("log"); $("q").focus(); return; }
+  if (k === "t") return showView("log");
+  if (k === "s") return showView("stubs");
+  if (k === "m") return showTab("meta");
+  if (k === "r") return showTab("req");
+  if (k === "o") return showTab("resp");
+  if (k === "p") return togglePause();
+  if (k === "l" && !$("llmSw").disabled) return setLLM($("llmSw").getAttribute("aria-checked") !== "true");
+  if (k !== "j" && k !== "k") return;
   const rows = [...$("rows").children]; if (!rows.length) return;
   let i = rows.findIndex((r) => +r.dataset.id === state.selected);
-  i = ev.key === "j" ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1);
-  rows[i].scrollIntoView({ block: "nearest" }); select(+rows[i].dataset.id);
+  i = k === "j" ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1);
+  rows[i].scrollIntoView({ block: "nearest" }); rows[i].focus({ preventScroll: true }); select(+rows[i].dataset.id);
 });
 
 connect();

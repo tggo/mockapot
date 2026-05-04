@@ -41,4 +41,6 @@ Every request is also appended to `<dir>/requests.jsonl`; the last 500 are kept 
 | `POST /__admin/reload` | re-read mappings from disk |
 | `PUT /__admin/config` `{"llm":bool,"hint":"…"}` | runtime LLM switch |
 
+Agent guide: `GET /llm.md` (or `/llms.md`) serves `internal/server/llms.md` with the instance's live state filled in.
+
 Agent skill: `skill/SKILL.md`, symlinked into `~/.claude/skills/mockopot/`.

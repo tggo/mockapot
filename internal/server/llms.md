@@ -1,0 +1,102 @@
+# mockopot — guide for agents
+
+mockopot is a local mock HTTP server. A service under development points its external API base URLs here instead of the real APIs (Google, Backstage, Stripe, internal services…), so it runs in isolation. You control it through the admin API below; everything a human sees in the dashboard you can read and change with HTTP.
+
+## This instance (live)
+
+- Base URL: `{{.Base}}`
+- Mode: {{.Mode}}
+- LLM fallback: {{.LLM}}
+- Specs loaded: {{.Specs}}
+- Stubs loaded: {{.Stubs}}
+- Requests served since start: {{.Counts}}
+- Dashboard for humans: `{{.Base}}/__ui/`
+
+## How a request is answered
+
+The first source that can answer wins:
+
+1. **stub**: a WireMock-format mapping file (`<dir>/mappings/*.json`)
+2. **rec**: record mode only. The request is proxied to the real API and the answer is saved as a stub.
+3. **spec**: an OpenAPI 3 / Swagger 2 operation (`<dir>/specs/`) that has an explicit `example`
+4. **llm**: if on, Claude Haiku invents a realistic answer (following the spec schema and status when the path is in a spec) and it is **saved as a stub** (`llm-*.json`). The same request is then instant and identical.
+5. **spec**: data generated from the schema (LLM off)
+6. **miss**: 404 `{"mockopot": "...", "request": "..."}`
+
+Every request goes to a journal: method, URI, request and response headers and bodies (≤64 KB), source, stub file, status, timings, LLM time, errors.
+
+## Admin API
+
+All JSON. `B={{.Base}}`
+
+| Call | What it does |
+|---|---|
+| `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
+| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `spec` `llm` `rec` `miss` `error` |
+| `GET $B/__admin/requests/{id}` | one entry with all headers and bodies |
+| `DELETE $B/__admin/requests` | clear the in-memory journal and counters |
+| `GET $B/__admin/events` | live stream of entries (SSE: `curl -N`) |
+| `GET $B/__admin/mappings` | `[{"file","mapping"}]` in match order |
+| `POST $B/__admin/mappings` | add a stub; body = one WireMock mapping; returns `{"file"}` |
+| `DELETE $B/__admin/mappings/{file}` | delete a stub file |
+| `POST $B/__admin/reload` | re-read mappings from disk after editing files |
+| `PUT $B/__admin/config` | `{"llm": true/false, "hint": "Google Calendar API v3"}`; 409 if no LLM key |
+
+Admin calls, `/__ui/` and this guide are not journaled.
+
+## Stub format (WireMock subset)
+
+```json
+{
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/v1/users/42",
+    "headers": {"Authorization": {"matches": "Bearer .*"}},
+    "queryParameters": {"expand": {"equalTo": "team"}}
+  },
+  "response": {
+    "status": 200,
+    "headers": {"X-Request-Id": "abc"},
+    "jsonBody": {"id": 42, "name": "Ada"}
+  }
+}
+```
+
+- request: `method` (or `ANY`), and one of `url` (path+query, exact), `urlPath` (exact), `urlPattern` / `urlPathPattern` (regex, anchored). `headers` / `queryParameters` take `equalTo`, `contains` or `matches`.
+- response: `status`, `headers`, and one of `jsonBody`, `body` (string), `bodyFileName` (file in `<dir>/__files/`).
+- `priority`: lower wins (default 5). Not supported: response templating, scenarios/state, faults, delays.
+
+## Recipes
+
+**Find what the service is missing.** Run the service against the mock, then:
+
+```sh
+curl -s "$B/__admin/requests?source=miss" | jq -r '.[] | "\(.method) \(.uri)"' | sort | uniq -c
+```
+
+Each line is an endpoint that needs a stub, a spec, or the LLM.
+
+**Add a stub.**
+
+```sh
+curl -s -X POST $B/__admin/mappings -d '{"request":{"method":"GET","urlPath":"/v1/users/42"},"response":{"status":200,"jsonBody":{"id":42,"name":"Ada"}}}'
+```
+
+**Make one stub cover many URLs.** Use `urlPathPattern`, e.g. `"/v1/users/[0-9]+"`, then delete the narrower stubs.
+
+**Let the LLM fill gaps, then freeze.** `PUT /__admin/config {"llm":true,"hint":"<what API this is>"}`, exercise the service, review the new `llm-*` stubs (`GET /__admin/mappings`), fix or delete bad ones, then turn the LLM off. The run is then offline and deterministic.
+
+**See exactly what the service sent.** `GET /__admin/requests/{id}` gives you the request headers and body. Use it to check auth headers, payload shape and query params.
+
+**Watch live.** `curl -N $B/__admin/events`: one `data: {...}` line per request.
+
+## Rules for agents
+
+- Read `GET /__admin/status` first. Don't assume the LLM is on or that specs are loaded.
+- Prefer a stub over the LLM when you know the answer: stubs are free, instant and reviewable.
+- Each LLM call costs money and takes 2–12 s. LLM stubs match the **exact URL including query**, so any other query value means a new call. Widen them to `urlPath` / `urlPathPattern` when the query doesn't matter.
+- POST stubs don't match on the body: one answer per method+URL.
+- Don't delete stub files you didn't create without saying so. Hand-written ones carry intent.
+- The journal stores headers as sent, including `Authorization`. Don't copy tokens out of it.
+- gRPC is not supported (e.g. `cloud.google.com/go` Pub/Sub, Firestore). Use the official emulators for those.

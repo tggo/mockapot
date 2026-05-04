@@ -31,6 +31,10 @@ bin/mockopot -dir mocks -record https://api.example.com         # capture real A
 
 Point the service at it: base URLs → `http://localhost:8080`. Google Go clients: `option.WithEndpoint("http://localhost:8080/")` + `option.WithoutAuthentication()`. gRPC clients (Pub/Sub, Firestore) can NOT be mocked here — use the official emulators for those.
 
+## First: read the instance guide
+
+`curl -s $B/llm.md` (also `/llms.md`): the agent guide with this instance's live state filled in (base URL, mode, LLM on/off + model, loaded specs, stub count, request counts). It is the source of truth for the API below. Read it before acting.
+
 ## Admin API (`B=http://localhost:8080`)
 
 | Call | What |
