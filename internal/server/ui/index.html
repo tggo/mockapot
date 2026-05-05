@@ -190,7 +190,7 @@ details.add .body{padding:0 10px 10px}
 /* check-exchange block */
 .xb{border:1px solid var(--line);border-left:3px solid var(--ink);background:var(--well);margin-bottom:10px}
 .xb.ai{border-left-color:var(--ai)}
-.xl{display:flex;align-items:center;gap:8px;height:26px;padding:0 8px;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.xl{display:flex;align-items:center;gap:8px;min-height:26px;padding:3px 8px;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .xl::before{content:"›";color:var(--acc-text);font-weight:800}
 .xv{padding:6px 8px;overflow-wrap:anywhere}
 .xv b{font-weight:700}
@@ -199,6 +199,7 @@ details.add .body{padding:0 10px 10px}
 .hd td:first-child{color:var(--dim);width:1%;white-space:nowrap}
 .hd tr+tr td{border-top:1px dashed var(--line)}
 pre.code{margin:0;padding:6px 0;overflow:auto;counter-reset:ln;white-space:pre}
+pre.code.hx{padding:6px 8px}
 pre.code .ln{display:block;padding:0 8px 0 0}
 pre.code .ln::before{counter-increment:ln;content:counter(ln);display:inline-block;width:34px;padding-right:8px;margin-right:8px;text-align:right;color:var(--faint);border-right:1px solid var(--line);font-variant-numeric:tabular-nums}
 .jk{color:var(--dim)} .jn{color:var(--ui)}
@@ -521,24 +522,48 @@ function headerTable(h) {
   for (const k of ks) t.append(el("tr", {}, el("td", { text: k }), el("td", { text: h[k].join(", ") })));
   return t;
 }
-function bodyBlock(label, text, ai) {
+function bodyBlock(label, text, ai, enc, total) {
   const box = el("div", { class: "xb" + (ai ? " ai" : "") });
   if (!text) { box.append(el("div", { class: "xl", text: label + " · empty" })); return box; }
+  const copy = el("button", { class: "b", style: "margin-left:auto;height:20px" });
+  if (enc === "base64") {
+    // Binary: show a hex dump of the head; copy gives the base64 (paste into base64Body).
+    const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    copy.textContent = "copy base64"; copy.title = "base64 of the stored bytes, ready for a stub's base64Body";
+    copy.onclick = () => navigator.clipboard.writeText(text).then(() => toast("base64 copied"));
+    const shown = Math.min(bytes.length, 1024);
+    box.append(el("div", { class: "xl" }, label + " · binary · " + bytesLabel(total ?? bytes.length) + (shown < bytes.length ? " · first " + shown + " B shown" : ""), copy),
+      el("pre", { class: "code tn hx", tabindex: "0", "aria-label": label + " hex dump", text: hexdump(bytes.subarray(0, shown)) }));
+    return box;
+  }
   const c = codeBlock(text);
-  const copy = el("button", { class: "b", text: "copy", style: "margin-left:auto;height:20px" });
+  copy.textContent = "copy";
   copy.onclick = () => navigator.clipboard.writeText(text).then(() => toast("copied"));
   const lbl = el("div", { class: "xl" }, label + (c.isJSON ? " · json · " + (c.keys ? c.keys + " keys" : c.lines + " lines") : " · text · " + text.length + " chars"), copy);
   box.append(lbl, c.pre);
   return box;
 }
+function hexdump(b) {
+  const hx = (n, w) => n.toString(16).padStart(w, "0");
+  const out = [];
+  for (let i = 0; i < b.length; i += 16) {
+    const row = b.subarray(i, i + 16);
+    const hex = Array.from(row, (x) => hx(x, 2)).join(" ").padEnd(47);
+    const asc = Array.from(row, (x) => (x >= 0x20 && x < 0x7f ? String.fromCharCode(x) : ".")).join("");
+    out.push(hx(i, 8) + "  " + hex + "  " + asc);
+  }
+  return out.join("\n");
+}
 function curl(e) {
   const skip = new Set(["Accept-Encoding", "Content-Length", "Connection", "User-Agent"]);
   let c = `curl -X ${e.method} '${location.origin}${e.uri}'`;
   for (const [k, v] of Object.entries(e.reqHeaders || {})) if (!skip.has(k)) c += ` \\\n  -H '${k}: ${v.join(", ")}'`;
-  if (e.reqBody) c += ` \\\n  --data '${e.reqBody.replaceAll("'", "'\\''")}'`;
+  if (e.reqBody && e.reqBodyEnc === "base64") c = `printf '%s' '${e.reqBody}' | base64 -d | ` + c + ` \\\n  --data-binary @-`;
+  else if (e.reqBody) c += ` \\\n  --data '${e.reqBody.replaceAll("'", "'\\''")}'`;
   return c;
 }
-function size(s) { const n = new Blob([s || ""]).size; return n < 1024 ? n + " B" : (n / 1024).toFixed(1) + " KB"; }
+function bytesLabel(n) { return n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
+function size(s, total) { return bytesLabel(total ?? new Blob([s || ""]).size); }
 function showTab(t) {
   state.tab = t;
   document.querySelectorAll(".stab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
@@ -586,25 +611,26 @@ async function select(id, keepScroll) {
         el("div", { class: "xl", text: "request" }),
         el("div", { class: "xv" }, el("span", { class: "inv", text: e.method }), " ", el("b", { text: e.uri })),
         el("div", { class: "xl", text: "response" }),
-        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody), e.durationMs.toFixed(0) + " ms", ct].filter(Boolean).join(" · ") }))));
+        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody, e.respSize), e.durationMs.toFixed(0) + " ms", ct].filter(Boolean).join(" · ") }))));
   } else if (state.tab === "req") {
     d.append(
       el("div", { class: "xb" }, el("div", { class: "xl", text: "request" }),
         el("div", { class: "xv" }, el("span", { class: "inv", text: e.method }), " ", el("b", { text: e.uri })),
         el("div", { class: "xl", text: "headers · " + Object.keys(e.reqHeaders || {}).length }), headerTable(e.reqHeaders)),
-      bodyBlock("body", e.reqBody, false));
+      bodyBlock("body", e.reqBody, false, e.reqBodyEnc, e.reqSize));
   } else {
     d.append(
       el("div", { class: "xb" + (ai ? " ai" : "") }, el("div", { class: "xl", text: "response" + (ai ? " · ◆ generated" : "") }),
-        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody), ct].filter(Boolean).join(" · ") })),
+        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody, e.respSize), ct].filter(Boolean).join(" · ") })),
         el("div", { class: "xl", text: "headers · " + Object.keys(e.respHeaders || {}).length }), headerTable(e.respHeaders)),
-      bodyBlock("body", e.respBody, ai));
+      bodyBlock("body", e.respBody, ai, e.respBodyEnc, e.respSize));
   }
 }
 async function pin(e) {
   const ct = ((e.respHeaders || {})["Content-Type"] || [""])[0];
   const resp = { status: e.status, headers: ct ? { "Content-Type": ct } : {} };
-  try { resp.jsonBody = JSON.parse(e.respBody); } catch { resp.body = e.respBody || ""; }
+  if (e.respBodyEnc === "base64") resp.base64Body = e.respBody;
+  else try { resp.jsonBody = JSON.parse(e.respBody); } catch { resp.body = e.respBody || ""; }
   try {
     const r = await api("/mappings", { method: "POST", body: JSON.stringify({ name: "pinned " + e.method + " " + e.uri, request: { method: e.method, url: e.uri }, response: resp }) });
     toast("pinned → " + r.file); loadStatus();

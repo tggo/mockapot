@@ -4,10 +4,12 @@
 package journal
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Entry is one request/response pair.
@@ -20,6 +22,8 @@ type Entry struct {
 	Remote     string              `json:"remote"`
 	ReqHeaders map[string][]string `json:"reqHeaders"`
 	ReqBody    string              `json:"reqBody,omitempty"`
+	ReqBodyEnc string              `json:"reqBodyEnc,omitempty"` // "base64" when the body is not text
+	ReqSize    int                 `json:"reqSize"`              // full size in bytes, before any cut
 
 	Source  string `json:"source"`            // stub | spec | llm | rec | miss | error
 	Mapping string `json:"mapping,omitempty"` // stub file that answered or was created
@@ -28,6 +32,8 @@ type Entry struct {
 	Status      int                 `json:"status"`
 	RespHeaders map[string][]string `json:"respHeaders"`
 	RespBody    string              `json:"respBody,omitempty"`
+	RespBodyEnc string              `json:"respBodyEnc,omitempty"` // "base64" when the body is not text
+	RespSize    int                 `json:"respSize"`
 	Truncated   bool                `json:"truncated,omitempty"`
 	DurationMS  float64             `json:"durationMs"`
 	LLMMS       float64             `json:"llmMs,omitempty"`
@@ -136,4 +142,34 @@ func (j *Journal) Unsubscribe(ch chan *Entry) {
 	j.mu.Lock()
 	delete(j.subs, ch)
 	j.mu.Unlock()
+}
+
+// Body turns raw bytes into what the journal stores: text as is, anything
+// else (invalid UTF-8, NUL or other control bytes) as base64 with enc "base64".
+// Bodies over MaxBody are cut first.
+func Body(b []byte) (text, enc string) {
+	if len(b) > MaxBody {
+		b = b[:MaxBody]
+	}
+	if IsText(b) {
+		return string(b), ""
+	}
+	return base64.StdEncoding.EncodeToString(b), "base64"
+}
+
+// IsText reports whether b is valid UTF-8 with no control bytes other than
+// tab, newline and carriage return. A cut in the middle of a multi-byte rune
+// at the very end still counts as text.
+func IsText(b []byte) bool {
+	for len(b) > 0 {
+		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			return len(b) < utf8.UTFMax && !utf8.FullRune(b)
+		}
+		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0x7f {
+			return false
+		}
+		b = b[n:]
+	}
+	return true
 }

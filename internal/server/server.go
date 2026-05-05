@@ -13,6 +13,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log"
@@ -72,7 +73,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	// Read the whole body: it is forwarded as is (record mode) and a git pack
+	// easily passes 1 MB. Only the journal copy is cut to MaxBody.
+	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 	out := &outcome{}
@@ -81,12 +84,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	e := &journal.Entry{
 		Time: start, Method: r.Method, URI: r.URL.RequestURI(), Host: r.Host, Remote: r.RemoteAddr,
-		ReqHeaders: r.Header, ReqBody: clip(body),
+		ReqHeaders: r.Header, ReqSize: len(body),
 		Source: out.source, Mapping: out.mapping, Detail: out.detail,
-		Status: rec.status, RespHeaders: w.Header(), RespBody: clip(rec.body.Bytes()),
-		Truncated:  len(body) > journal.MaxBody || rec.body.Len() > journal.MaxBody,
+		Status: rec.status, RespHeaders: w.Header(), RespSize: rec.n,
+		Truncated:  len(body) > journal.MaxBody || rec.n > journal.MaxBody,
 		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS,
 	}
+	e.ReqBody, e.ReqBodyEnc = journal.Body(body)
+	e.RespBody, e.RespBodyEnc = journal.Body(rec.body.Bytes())
 	s.Journal.Add(e)
 	log.Printf("%-4s %d %s %s %.0fms %s %s", e.Source, e.Status, e.Method, e.URI, e.DurationMS, e.Mapping, e.Detail)
 }
@@ -246,6 +251,8 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, out *outcome) {
 		}
 		if json.Valid(b) && strings.Contains(resp.Header.Get("Content-Type"), "json") {
 			m.Response.JSONBody = b
+		} else if !journal.IsText(b) {
+			m.Response.Base64Body = base64.StdEncoding.EncodeToString(b)
 		} else {
 			m.Response.Body = string(b)
 		}
@@ -263,11 +270,13 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, out *outcome) {
 type recorder struct {
 	http.ResponseWriter
 	status int
+	n      int // bytes written in total
 	body   bytes.Buffer
 }
 
 func (r *recorder) WriteHeader(code int) { r.status = code; r.ResponseWriter.WriteHeader(code) }
 func (r *recorder) Write(b []byte) (int, error) {
+	r.n += len(b)
 	if room := journal.MaxBody + 1 - r.body.Len(); room > 0 {
 		r.body.Write(b[:min(len(b), room)])
 	}
@@ -277,13 +286,6 @@ func (r *recorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
-}
-
-func clip(b []byte) string {
-	if len(b) > journal.MaxBody {
-		b = b[:journal.MaxBody]
-	}
-	return string(b)
 }
 
 func baseName(p string) string {

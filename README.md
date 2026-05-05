@@ -22,7 +22,7 @@ curl localhost:8080/__admin/reload                              # re-read mappin
 
 Point the service under test at it: base URL → `http://localhost:8080`, and for Google clients use `option.WithEndpoint(...)` + `option.WithoutAuthentication()`.
 
-Supported WireMock subset: `method`, `url`, `urlPath`, `urlPattern`, `urlPathPattern`, header/query `equalTo|contains|matches`, `priority`; response `status`, `headers`, `body`, `jsonBody`, `bodyFileName`. No templating or scenarios.
+Supported WireMock subset: `method`, `url`, `urlPath`, `urlPattern`, `urlPathPattern`, header/query `equalTo|contains|matches`, `priority`; response `status`, `headers`, `body`, `jsonBody`, `base64Body` (binary), `bodyFileName` (binary-safe). Non-text request/response bodies are journaled as base64 (`reqBodyEnc`/`respBodyEnc`) and shown as a hex dump in the dashboard. No templating or scenarios.
 
 ## Dashboard and admin API
 

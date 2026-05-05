@@ -8,6 +8,7 @@ package stub
 import (
 	"bytes"
 	"crypto/sha1"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -56,7 +57,8 @@ type Response struct {
 	Headers      map[string]string `json:"headers,omitempty"`
 	Body         string            `json:"body,omitempty"`
 	JSONBody     json.RawMessage   `json:"jsonBody,omitempty"`
-	BodyFileName string            `json:"bodyFileName,omitempty"`
+	Base64Body   string            `json:"base64Body,omitempty"`   // binary body, standard base64
+	BodyFileName string            `json:"bodyFileName,omitempty"` // file under __files, sent byte for byte
 }
 
 type Mapping struct {
@@ -179,6 +181,12 @@ func (s *Store) Write(w http.ResponseWriter, m *Mapping) error {
 		if w.Header().Get("Content-Type") == "" && m.Response.Headers["Content-Type"] == "" {
 			w.Header().Set("Content-Type", "application/json")
 		}
+	case m.Response.Base64Body != "":
+		b, err := base64.StdEncoding.DecodeString(m.Response.Base64Body)
+		if err != nil {
+			return fmt.Errorf("base64Body: %w", err)
+		}
+		body = b
 	case m.Response.BodyFileName != "":
 		b, err := os.ReadFile(filepath.Join(s.dir, "__files", filepath.Clean("/"+m.Response.BodyFileName)))
 		if err != nil {
@@ -262,6 +270,9 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 		m.Request.URLPattern == "" && m.Request.URLPathPattern == "" {
 		return "", fmt.Errorf("mapping needs request.method or a url matcher")
 	}
+	if _, err := base64.StdEncoding.DecodeString(m.Response.Base64Body); err != nil {
+		return "", fmt.Errorf("response.base64Body: %w", err)
+	}
 	return s.Save(prefix, &m)
 }
 
@@ -274,3 +285,6 @@ func slug(s string) string {
 	}
 	return s
 }
+
+// Dir is the mocks directory (mappings/, __files/, specs/).
+func (s *Store) Dir() string { return s.dir }

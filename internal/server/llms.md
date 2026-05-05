@@ -64,7 +64,8 @@ Admin calls, `/__ui/` and this guide are not journaled.
 ```
 
 - request: `method` (or `ANY`), and one of `url` (path+query, exact), `urlPath` (exact), `urlPattern` / `urlPathPattern` (regex, anchored). `headers` / `queryParameters` take `equalTo`, `contains` or `matches`.
-- response: `status`, `headers`, and one of `jsonBody`, `body` (string), `bodyFileName` (file in `<dir>/__files/`).
+- response: `status`, `headers`, and one of `jsonBody`, `body` (string), `base64Body` (binary bytes, standard base64), `bodyFileName` (file in `<dir>/__files/`, sent byte for byte).
+- Journal entries carry `reqSize`/`respSize` (full bytes). A body that is not text (invalid UTF-8 or control bytes, e.g. a git pack) is stored base64 with `reqBodyEnc`/`respBodyEnc: "base64"`; decode with `jq -r .reqBody | base64 -d`.
 - `priority`: lower wins (default 5). Not supported: response templating, scenarios/state, faults, delays.
 
 ## Recipes
