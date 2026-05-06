@@ -3,6 +3,7 @@
 Local mock server for running a service in isolation. One Go binary; each request is answered by the first source that can:
 
 1. **Stub**: WireMock-format files in `mocks/mappings/*.json` (+ `mocks/__files/`). Hand-written, recorded or LLM-made.
+1. **Git**: `git push` to `/<owner>/<repo>.git` works out of the box (pack accepted and discarded). `-git-store` keeps pushes in bare repos under `mocks/git/` (needs `git`), so they can be cloned or inspected with `git log`.
 2. **OpenAPI**: every spec in `mocks/specs/` (OpenAPI 3 or Swagger 2). Uses the spec example, else data generated from the schema (seeded by URL, so it's stable).
 3. **OpenAPI example**: an explicit `example` in the spec beats the LLM.
 4. **LLM** (`-llm`): Claude Haiku via cerber invents the response (following the spec schema when there is one) and **saves it as a stub**, so the next identical request is instant and deterministic. Edit or delete the file to change it.

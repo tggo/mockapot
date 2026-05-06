@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/tggo/mockapot/internal/gitrepo"
 	"io"
 	"log"
 	"net/http"
@@ -36,6 +37,7 @@ type Server struct {
 	LLM     *llm.Client // nil = not configured (no key)
 	Target  *url.URL    // non-nil = record mode
 	Journal *journal.Journal
+	Git     *gitrepo.Handler // git smart-HTTP; nil = git paths fall through like any other
 
 	cfgMu   sync.RWMutex
 	llmOn   bool
@@ -102,6 +104,15 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		if err := s.Stubs.Write(w, m); err != nil {
 			out.source, out.detail = "error", err.Error()
 			http.Error(w, err.Error(), 500)
+		}
+		return
+	}
+	if _, _, ok := gitrepo.Repo(r); ok && s.Git != nil {
+		out.source = "git"
+		note, err := s.Git.Serve(w, r, body)
+		out.detail = note
+		if err != nil {
+			out.source, out.detail = "error", "git: "+err.Error()
 		}
 		return
 	}

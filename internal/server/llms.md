@@ -17,11 +17,12 @@ mockapot is a local mock HTTP server. A service under development points its ext
 The first source that can answer wins:
 
 1. **stub**: a WireMock-format mapping file (`<dir>/mappings/*.json`)
-2. **rec**: record mode only. The request is proxied to the real API and the answer is saved as a stub.
-3. **spec**: an OpenAPI 3 / Swagger 2 operation (`<dir>/specs/`) that has an explicit `example`
-4. **llm**: if on, Claude Haiku invents a realistic answer (following the spec schema and status when the path is in a spec) and it is **saved as a stub** (`llm-*.json`). The same request is then instant and identical.
-5. **spec**: data generated from the schema (LLM off)
-6. **miss**: 404 `{"mockapot": "...", "request": "..."}`
+2. **git**: git smart-HTTP (`/<owner>/<repo>.git/info/refs?service=…`, `…/git-receive-pack`, `…/git-upload-pack`). `git push` always works: by default the pack is accepted and discarded (sink: empty repo, correct report-status with side-band). With `-git-store` pushes land in bare repos under `<dir>/git/<owner>/<repo>.git` (created on first push) and can be cloned back or read with `git log`.
+3. **rec**: record mode only. The request is proxied to the real API and the answer is saved as a stub.
+4. **spec**: an OpenAPI 3 / Swagger 2 operation (`<dir>/specs/`) that has an explicit `example`
+5. **llm**: if on, Claude Haiku invents a realistic answer (following the spec schema and status when the path is in a spec) and it is **saved as a stub** (`llm-*.json`). The same request is then instant and identical.
+6. **spec**: data generated from the schema (LLM off)
+7. **miss**: 404 `{"mockapot": "...", "request": "..."}`
 
 Every request goes to a journal: method, URI, request and response headers and bodies (≤64 KB), source, stub file, status, timings, LLM time, errors.
 
@@ -32,7 +33,7 @@ All JSON. `B={{.Base}}`
 | Call | What it does |
 |---|---|
 | `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
-| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `spec` `llm` `rec` `miss` `error` |
+| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `spec` `llm` `rec` `git` `miss` `error` |
 | `GET $B/__admin/requests/{id}` | one entry with all headers and bodies |
 | `DELETE $B/__admin/requests` | clear the in-memory journal and counters |
 | `GET $B/__admin/events` | live stream of entries (SSE: `curl -N`) |

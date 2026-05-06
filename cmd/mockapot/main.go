@@ -8,6 +8,7 @@ package main
 import (
 	"bufio"
 	"flag"
+	"github.com/tggo/mockapot/internal/gitrepo"
 	"log"
 	"net/http"
 	"net/url"
@@ -29,6 +30,7 @@ func main() {
 	model := flag.String("model", "claude-haiku-5-5", "LLM model on cerber")
 	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
 	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs")
+	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
 	flag.Parse()
 	loadDotEnv(".env")
 
@@ -64,6 +66,10 @@ func main() {
 		if srv.Target, err = url.Parse(*record); err != nil {
 			log.Fatal(err)
 		}
+	}
+	srv.Git = &gitrepo.Handler{}
+	if *gitStore {
+		srv.Git.Root, _ = filepath.Abs(filepath.Join(*dir, "git"))
 	}
 	srv.Init(*useLLM, *hint)
 	log.Printf("dashboard: http://localhost%s/__ui/", portOf(*addr))
