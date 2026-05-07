@@ -18,7 +18,8 @@ import (
 //go:embed llms.md
 var llmsMD string
 
-var llmsTmpl = template.Must(template.New("llms").Parse(llmsMD))
+// [[ ]] delimiters: the guide itself shows {{...}} response templates.
+var llmsTmpl = template.Must(template.New("llms").Delims("[[", "]]").Parse(llmsMD))
 
 // guide serves llms.md with this instance's live values filled in.
 func (s *Server) guide(w http.ResponseWriter, r *http.Request) {

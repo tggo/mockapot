@@ -99,9 +99,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
-	if m := s.Stubs.Find(r); m != nil {
+	if m := s.Stubs.Find(r, body); m != nil {
 		out.source, out.mapping = "stub", baseName(m.File())
-		if err := s.Stubs.Write(w, m); err != nil {
+		if err := s.Stubs.Write(w, r, body, m); err != nil {
 			out.source, out.detail = "error", err.Error()
 			http.Error(w, err.Error(), 500)
 		}
@@ -117,7 +117,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		return
 	}
 	if s.Target != nil {
-		s.record(w, r, out)
+		s.record(w, r, body, out)
 		return
 	}
 	match := s.findSpec(r)
@@ -181,9 +181,9 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 	s.llmMu.Lock()
 	defer s.llmMu.Unlock()
 	// Another request may have created the stub while we waited.
-	if m := s.Stubs.Find(r); m != nil {
+	if m := s.Stubs.Find(r, body); m != nil {
 		out.source, out.mapping = "stub", baseName(m.File())
-		s.Stubs.Write(w, m)
+		s.Stubs.Write(w, r, body, m)
 		return
 	}
 	_, hint := s.Config()
@@ -216,7 +216,7 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 	}
 	m := &stub.Mapping{
 		Name:     "llm " + r.Method + " " + r.URL.RequestURI(),
-		Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI()},
+		Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI(), BodyPatterns: sameBody(body)},
 		Response: stub.Response{Status: res.Status, Headers: res.Headers},
 	}
 	if len(res.Body) > 0 && string(res.Body) != "null" {
@@ -225,7 +225,7 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 	out.source = "llm"
 	if res.Status >= 500 { // a made-up server error is not worth freezing
 		out.detail = strings.TrimSpace(out.detail + " (5xx not saved)")
-		s.Stubs.Write(w, m)
+		s.Stubs.Write(w, r, body, m)
 		return
 	}
 	path, err := s.Stubs.Save("llm", m)
@@ -233,11 +233,11 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 		out.detail = strings.TrimSpace(out.detail + " save failed: " + err.Error())
 	}
 	out.mapping = baseName(path)
-	s.Stubs.Write(w, m)
+	s.Stubs.Write(w, r, body, m)
 }
 
 // record proxies to the real API and saves the answer as a stub.
-func (s *Server) record(w http.ResponseWriter, r *http.Request, out *outcome) {
+func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
 	out.source, out.detail = "rec", s.Target.String()
 	rp := httputil.NewSingleHostReverseProxy(s.Target)
 	base := rp.Director
@@ -254,7 +254,7 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, out *outcome) {
 		resp.Body = io.NopCloser(bytes.NewReader(b))
 		m := &stub.Mapping{
 			Name:     "rec " + r.Method + " " + r.URL.RequestURI(),
-			Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI()},
+			Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI(), BodyPatterns: sameBody(body)},
 			Response: stub.Response{Status: resp.StatusCode, Headers: map[string]string{}},
 		}
 		if ct := resp.Header.Get("Content-Type"); ct != "" {
@@ -297,6 +297,21 @@ func (r *recorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// sameBody pins a saved stub to the request body, so different POSTs to one
+// URL (GraphQL, search endpoints) get their own answers. JSON compares as
+// JSON (key order and spacing do not matter); other text exactly; binary and
+// empty bodies are not pinned.
+func sameBody(body []byte) []stub.BodyPattern {
+	if len(bytes.TrimSpace(body)) == 0 || !journal.IsText(body) {
+		return nil
+	}
+	if json.Valid(body) {
+		return []stub.BodyPattern{{EqualToJSON: json.RawMessage(body)}}
+	}
+	s := string(body)
+	return []stub.BodyPattern{{EqualTo: &s}}
 }
 
 func baseName(p string) string {

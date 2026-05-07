@@ -4,13 +4,13 @@ mockapot is a local mock HTTP server. A service under development points its ext
 
 ## This instance (live)
 
-- Base URL: `{{.Base}}`
-- Mode: {{.Mode}}
-- LLM fallback: {{.LLM}}
-- Specs loaded: {{.Specs}}
-- Stubs loaded: {{.Stubs}}
-- Requests served since start: {{.Counts}}
-- Dashboard for humans: `{{.Base}}/__ui/`
+- Base URL: `[[.Base]]`
+- Mode: [[.Mode]]
+- LLM fallback: [[.LLM]]
+- Specs loaded: [[.Specs]]
+- Stubs loaded: [[.Stubs]]
+- Requests served since start: [[.Counts]]
+- Dashboard for humans: `[[.Base]]/__ui/`
 
 ## How a request is answered
 
@@ -28,7 +28,7 @@ Every request goes to a journal: method, URI, request and response headers and b
 
 ## Admin API
 
-All JSON. `B={{.Base}}`
+All JSON. `B=[[.Base]]`
 
 | Call | What it does |
 |---|---|
@@ -67,9 +67,24 @@ Admin calls, `/__ui/` and this guide are not journaled.
 - request: `method` (or `ANY`), and one of `url` (path+query, exact), `urlPath` (exact), `urlPattern` / `urlPathPattern` (regex, anchored). `headers` / `queryParameters` take `equalTo`, `contains` or `matches`.
 - response: `status`, `headers`, and one of `jsonBody`, `body` (string), `base64Body` (binary bytes, standard base64), `bodyFileName` (file in `<dir>/__files/`, sent byte for byte).
 - Journal entries carry `reqSize`/`respSize` (full bytes). A body that is not text (invalid UTF-8 or control bytes, e.g. a git pack) is stored base64 with `reqBodyEnc`/`respBodyEnc: "base64"`; decode with `jq -r .reqBody | base64 -d`.
-- `priority`: lower wins (default 5). Not supported: response templating, scenarios/state, faults, delays.
+- `bodyPatterns` (request, all must match): `{"equalTo"|"contains"|"matches": "..."}` on the raw body; `{"equalToJson": {...}}` (key order and spacing ignored; add `"ignoreExtraElements": true` for a subset, `"ignoreArrayOrder": true`); `{"matchesJsonPath": "$.a.b"}` (path selects something) or `{"matchesJsonPath": {"expression": "$.a", "equalTo": "x"}}`; `{"graphqlOperation": "GetRepo"}` (operationName, or the name in `query GetRepo {`). JSONPath subset: `$.a.b`, `$['a b']`, `[0]`, `[-1]`, `[*]`, `$..key`; no filters.
+- Stubs saved by `rec` and `llm` are pinned to the request body (`equalToJson` for JSON, `equalTo` for text), so different POSTs to one URL get different saved answers.
+- Response templating, only with `"transformers": ["response-template"]` in the response: `{{request.method}}`, `{{request.url}}`, `{{request.path}}`, `{{request.path.N}}` (0-based segment; `.[N]` and `request.pathSegments.[N]` also work), `{{request.query.x}}`, `{{request.headers.X-Y}}`, `{{request.host}}`, `{{request.body}}`, `{{jsonPath request.body '$.name'}}`, `{{sha1 request.body}}`, `{{sha1 (jsonPath request.body '$.content')}}`, `{{uuid}}`, `{{now}}`. Works in `body`, `jsonBody` strings (values are JSON-escaped) and headers. An unknown expression is left as is.
+- `priority`: lower wins (default 5). Not supported: scenarios/state, faults, delays.
 
 ## Recipes
+
+**Different answers on one URL (GraphQL).** One stub per operation:
+```sh
+curl -s -X POST $B/__admin/mappings -d '{"request":{"method":"POST","urlPath":"/api/graphql","bodyPatterns":[{"graphqlOperation":"GetRef"}]},"response":{"jsonBody":{"data":{"repository":{"ref":null}}}}}'
+```
+
+**Echo the request into the answer.** A create endpoint that returns what was asked, with a fresh sha per body (write the mapping to a file to avoid shell quoting):
+```json
+{"request": {"method": "POST", "urlPathPattern": "/orgs/[^/]+/repos"},
+ "response": {"status": 201, "transformers": ["response-template"],
+   "jsonBody": {"full_name": "{{request.path.1}}/{{jsonPath request.body '$.name'}}", "node_id": "{{sha1 request.body}}"}}}
+```
 
 **Find what the service is missing.** Run the service against the mock, then:
 

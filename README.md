@@ -23,7 +23,7 @@ curl localhost:8080/__admin/reload                              # re-read mappin
 
 Point the service under test at it: base URL → `http://localhost:8080`, and for Google clients use `option.WithEndpoint(...)` + `option.WithoutAuthentication()`.
 
-Supported WireMock subset: `method`, `url`, `urlPath`, `urlPattern`, `urlPathPattern`, header/query `equalTo|contains|matches`, `priority`; response `status`, `headers`, `body`, `jsonBody`, `base64Body` (binary), `bodyFileName` (binary-safe). Non-text request/response bodies are journaled as base64 (`reqBodyEnc`/`respBodyEnc`) and shown as a hex dump in the dashboard. No templating or scenarios.
+Supported WireMock subset: `method`, `url`, `urlPath`, `urlPattern`, `urlPathPattern`, header/query `equalTo|contains|matches`, `priority`; response `status`, `headers`, `body`, `jsonBody`, `base64Body` (binary), `bodyFileName` (binary-safe). Non-text request/response bodies are journaled as base64 (`reqBodyEnc`/`respBodyEnc`) and shown as a hex dump in the dashboard. `bodyPatterns`: `equalTo|contains|matches`, `equalToJson` (+`ignoreExtraElements`, `ignoreArrayOrder`), `matchesJsonPath`, and mockapot's `graphqlOperation`. Response templating with `"transformers":["response-template"]`: `{{request.path.N}}`, `{{request.query.x}}`, `{{jsonPath request.body '$.x'}}`, `{{sha1 ...}}`, `{{uuid}}`, `{{now}}`. No scenarios.
 
 ## Dashboard and admin API
 

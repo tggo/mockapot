@@ -67,7 +67,7 @@ curl -s -X POST $B/__admin/mappings -d '{
   "request":  {"method":"GET","urlPath":"/v1/users/42"},
   "response": {"status":200,"jsonBody":{"id":42,"name":"Ada"}}}'
 ```
-Supported matchers: `method` (or `ANY`), `url` (path+query exact), `urlPath`, `urlPattern`, `urlPathPattern` (regex, anchored), `headers` / `queryParameters` with `equalTo|contains|matches`, `priority` (lower wins, default 5). Response: `status`, `headers`, `body`, `jsonBody`, `base64Body` (binary), `bodyFileName` (in `__files/`, binary-safe). Binary journal bodies come as base64 with `reqBodyEnc:"base64"`. No templating, no scenarios.
+Supported matchers: `method` (or `ANY`), `url` (path+query exact), `urlPath`, `urlPattern`, `urlPathPattern` (regex, anchored), `headers` / `queryParameters` with `equalTo|contains|matches`, `priority` (lower wins, default 5). Response: `status`, `headers`, `body`, `jsonBody`, `base64Body` (binary), `bodyFileName` (in `__files/`, binary-safe). Binary journal bodies come as base64 with `reqBodyEnc:"base64"`. `bodyPatterns`: `equalTo|contains|matches`, `equalToJson`, `matchesJsonPath`, `graphqlOperation` (GraphQL by operation name). Templating with `"transformers":["response-template"]`: `{{request.path.N}}`, `{{request.query.x}}`, `{{jsonPath request.body '$.name'}}`, `{{sha1 request.body}}`, `{{uuid}}`, `{{now}}`; full list in `$B/llm.md`. No scenarios.
 
 **Let the LLM fill the gaps, then freeze:** turn LLM on, exercise the service, review `llm-*.json` files in `mappings/` (fix any nonsense by hand + `reload`), commit them. Then run with LLM off — fully offline and deterministic.
 

@@ -1,8 +1,8 @@
 // Package stub reads and writes WireMock-format mapping files and matches
 // requests against them. Only the commonly used subset of the format is
-// supported: method, url / urlPath / urlPattern / urlPathPattern, equalTo
-// header and query matchers, and a response with status, headers, body,
-// jsonBody or bodyFileName.
+// supported: method, url / urlPath / urlPattern / urlPathPattern, header,
+// query and body (bodyPatterns) matchers, and a response with status, headers,
+// body, jsonBody, base64Body or bodyFileName, optionally templated.
 package stub
 
 import (
@@ -50,6 +50,7 @@ type Request struct {
 	URLPathPattern  string             `json:"urlPathPattern,omitempty"` // path only, regex
 	Headers         map[string]Matcher `json:"headers,omitempty"`
 	QueryParameters map[string]Matcher `json:"queryParameters,omitempty"`
+	BodyPatterns    []BodyPattern      `json:"bodyPatterns,omitempty"` // all must match
 }
 
 type Response struct {
@@ -59,6 +60,7 @@ type Response struct {
 	JSONBody     json.RawMessage   `json:"jsonBody,omitempty"`
 	Base64Body   string            `json:"base64Body,omitempty"`   // binary body, standard base64
 	BodyFileName string            `json:"bodyFileName,omitempty"` // file under __files, sent byte for byte
+	Transformers []string          `json:"transformers,omitempty"` // ["response-template"] turns on {{...}}
 }
 
 type Mapping struct {
@@ -126,19 +128,19 @@ func prio(m *Mapping) int {
 
 func (s *Store) Len() int { s.mu.RLock(); defer s.mu.RUnlock(); return len(s.all) }
 
-// Find returns the first mapping matching r, or nil.
-func (s *Store) Find(r *http.Request) *Mapping {
+// Find returns the first mapping matching r (with its body), or nil.
+func (s *Store) Find(r *http.Request, body []byte) *Mapping {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, m := range s.all {
-		if matches(m.Request, r) {
+		if matches(m.Request, r, body) {
 			return m
 		}
 	}
 	return nil
 }
 
-func matches(q Request, r *http.Request) bool {
+func matches(q Request, r *http.Request, body []byte) bool {
 	if q.Method != "" && q.Method != "ANY" && !strings.EqualFold(q.Method, r.Method) {
 		return false
 	}
@@ -163,12 +165,29 @@ func matches(q Request, r *http.Request) bool {
 			return false
 		}
 	}
+	for _, p := range q.BodyPatterns {
+		if !p.ok(body) {
+			return false
+		}
+	}
 	return true
 }
 
-// Write sends the mapping's response.
-func (s *Store) Write(w http.ResponseWriter, m *Mapping) error {
-	body := []byte(m.Response.Body)
+// Write sends the mapping's response to request r (whose body is reqBody);
+// the request feeds the {{...}} of templated mappings.
+func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m *Mapping) error {
+	t := &tctx{r: r, body: reqBody}
+	esc, plain := jsonEscape, noEscape
+	if !m.templated() {
+		t = nil
+	}
+	tpl := func(v string, e func(string) string) string {
+		if t == nil {
+			return v
+		}
+		return t.render(v, e)
+	}
+	body := []byte(tpl(m.Response.Body, plain))
 	switch {
 	case len(m.Response.JSONBody) > 0:
 		// The file's own indentation leaks into a RawMessage; send it compact.
@@ -178,6 +197,8 @@ func (s *Store) Write(w http.ResponseWriter, m *Mapping) error {
 		} else {
 			body = m.Response.JSONBody
 		}
+		// Templates sit inside JSON strings, so inserted values are JSON-escaped.
+		body = []byte(tpl(string(body), esc))
 		if w.Header().Get("Content-Type") == "" && m.Response.Headers["Content-Type"] == "" {
 			w.Header().Set("Content-Type", "application/json")
 		}
@@ -195,7 +216,7 @@ func (s *Store) Write(w http.ResponseWriter, m *Mapping) error {
 		body = b
 	}
 	for k, v := range m.Response.Headers {
-		w.Header().Set(k, v)
+		w.Header().Set(k, tpl(v, plain))
 	}
 	status := m.Response.Status
 	if status == 0 {
@@ -269,6 +290,11 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 	if m.Request.Method == "" && m.Request.URL == "" && m.Request.URLPath == "" &&
 		m.Request.URLPattern == "" && m.Request.URLPathPattern == "" {
 		return "", fmt.Errorf("mapping needs request.method or a url matcher")
+	}
+	for _, p := range m.Request.BodyPatterns {
+		if err := p.check(); err != nil {
+			return "", err
+		}
 	}
 	if _, err := base64.StdEncoding.DecodeString(m.Response.Base64Body); err != nil {
 		return "", fmt.Errorf("response.base64Body: %w", err)
