@@ -17,12 +17,13 @@ mockapot is a local mock HTTP server. A service under development points its ext
 The first source that can answer wins:
 
 1. **stub**: a WireMock-format mapping file (`<dir>/mappings/*.json`)
-2. **git**: git smart-HTTP (`/<owner>/<repo>.git/info/refs?service=…`, `…/git-receive-pack`, `…/git-upload-pack`). `git push` always works: by default the pack is accepted and discarded (sink: empty repo, correct report-status with side-band). With `-git-store` pushes land in bare repos under `<dir>/git/<owner>/<repo>.git` (created on first push) and can be cloned back or read with `git log`.
-3. **rec**: record mode only. The request is proxied to the real API and the answer is saved as a stub.
-4. **spec**: an OpenAPI 3 / Swagger 2 operation (`<dir>/specs/`) that has an explicit `example`
-5. **llm**: if on, Claude Haiku invents a realistic answer (following the spec schema and status when the path is in a spec) and it is **saved as a stub** (`llm-*.json`). The same request is then instant and identical.
-6. **spec**: data generated from the schema (LLM off)
-7. **miss**: 404 `{"mockapot": "...", "request": "..."}`
+2. **state**: a resource rule from `<dir>/resources.json` covers the path: POST to the collection creates an item, GET/PATCH/PUT/DELETE on the item work on it (404 before it exists, conflict on a second create), GET on the collection lists. See "Stateful resources".
+3. **git**: git smart-HTTP (`/<owner>/<repo>.git/info/refs?service=…`, `…/git-receive-pack`, `…/git-upload-pack`). `git push` always works: by default the pack is accepted and discarded (sink: empty repo, correct report-status with side-band). With `-git-store` pushes land in bare repos under `<dir>/git/<owner>/<repo>.git` (created on first push) and can be cloned back or read with `git log`.
+4. **rec**: record mode only. The request is proxied to the real API and the answer is saved as a stub.
+5. **spec**: an OpenAPI 3 / Swagger 2 operation (`<dir>/specs/`) that has an explicit `example`
+6. **llm**: if on, Claude Haiku invents a realistic answer (following the spec schema and status when the path is in a spec) and it is **saved as a stub** (`llm-*.json`). The same request is then instant and identical.
+7. **spec**: data generated from the schema (LLM off)
+8. **miss**: 404 `{"mockapot": "...", "request": "..."}`
 
 Every request goes to a journal: method, URI, request and response headers and bodies (≤64 KB), source, stub file, status, timings, LLM time, errors.
 
@@ -33,7 +34,7 @@ All JSON. `B=[[.Base]]`
 | Call | What it does |
 |---|---|
 | `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
-| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `spec` `llm` `rec` `git` `miss` `error` |
+| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `state` `spec` `llm` `rec` `git` `miss` `error` |
 | `GET $B/__admin/requests/{id}` | one entry with all headers and bodies |
 | `DELETE $B/__admin/requests` | clear the in-memory journal and counters |
 | `GET $B/__admin/events` | live stream of entries (SSE: `curl -N`) |
@@ -41,6 +42,9 @@ All JSON. `B=[[.Base]]`
 | `POST $B/__admin/mappings` | add a stub; body = one WireMock mapping; returns `{"file"}` |
 | `DELETE $B/__admin/mappings/{file}` | delete a stub file |
 | `POST $B/__admin/reload` | re-read mappings from disk after editing files |
+| `GET $B/__admin/resources` | resource rules and every item created so far |
+| `POST $B/__admin/resources` | add or replace (by `name`) a resource rule; saved to `resources.json` |
+| `DELETE $B/__admin/resources` | forget all created items (rules stay) |
 | `PUT $B/__admin/config` | `{"llm": true/false, "hint": "Google Calendar API v3"}`; 409 if no LLM key |
 
 Admin calls, `/__ui/` and this guide are not journaled.
@@ -71,6 +75,27 @@ Admin calls, `/__ui/` and this guide are not journaled.
 - Stubs saved by `rec` and `llm` are pinned to the request body (`equalToJson` for JSON, `equalTo` for text), so different POSTs to one URL get different saved answers.
 - Response templating, only with `"transformers": ["response-template"]` in the response: `{{request.method}}`, `{{request.url}}`, `{{request.path}}`, `{{request.path.N}}` (0-based segment; `.[N]` and `request.pathSegments.[N]` also work), `{{request.query.x}}`, `{{request.headers.X-Y}}`, `{{request.host}}`, `{{request.body}}`, `{{jsonPath request.body '$.name'}}`, `{{sha1 request.body}}`, `{{sha1 (jsonPath request.body '$.content')}}`, `{{uuid}}`, `{{now}}`. Works in `body`, `jsonBody` strings (values are JSON-escaped) and headers. An unknown expression is left as is.
 - `priority`: lower wins (default 5). Not supported: scenarios/state, faults, delays.
+
+## Stateful resources
+
+For APIs where a create must be visible to a later read (create repo, then get repo). `<dir>/resources.json`:
+
+```json
+{"persist": false,
+ "resources": [{
+   "name": "github-repos",
+   "collection": "/api/v3/orgs/{owner}/repos",
+   "item": "/api/v3/repos/{owner}/{name}",
+   "fromBody": {"name": "$.name"},
+   "conflictStatus": 422,
+   "defaults": {"id": "{{seq}}", "full_name": "{{owner}}/{{name}}", "permissions": {"admin": true}}
+ }]}
+```
+
+- Variables come from the collection path (`{owner}`) and from the create body (`fromBody`, JSONPath). Every `{var}` of `item` must come from one of them.
+- The stored item is `defaults` overlaid with the request body. In `defaults`, `{{var}}`, `{{seq}}` (a number when it is the whole value; counts creates), `{{uuid}}` and `{{now}}` are filled in.
+- Create answers 201 with the item; a second create of the same item answers `conflictStatus` (default 409); a body without a `fromBody` field answers 422. PUT on a missing item creates it.
+- `persist: true` keeps items in `<dir>/resources.state.json` across restarts. Reset with `DELETE $B/__admin/resources`. Stubs still win over rules.
 
 ## Recipes
 

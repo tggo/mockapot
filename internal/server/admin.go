@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"github.com/tggo/mockapot/internal/resource"
 	"io"
 	"io/fs"
 	"net/http"
@@ -91,6 +92,9 @@ var uiFiles embed.FS
 //	POST   /__admin/mappings                add a stub (WireMock JSON body)
 //	DELETE /__admin/mappings/{file}         delete a stub file
 //	POST   /__admin/reload                  re-read mappings/ from disk
+//	GET    /__admin/resources               stateful rules and the items created so far
+//	POST   /__admin/resources               add (or replace by name) a rule, saved to resources.json
+//	DELETE /__admin/resources               forget every created item
 //	PUT    /__admin/config                  {"llm": bool, "hint": "..."}
 //	GET    /llm.md, /llms.md                guide for agents (live values filled in)
 func (s *Server) adminRoutes() http.Handler {
@@ -108,7 +112,7 @@ func (s *Server) adminRoutes() http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{
 			"mode": mode, "uptimeSec": int(time.Since(s.start).Seconds()),
-			"mappings": s.Stubs.Len(), "specs": specs,
+			"mappings": s.Stubs.Len(), "specs": specs, "resources": s.resourceNames(),
 			"llm":    map[string]any{"configured": s.LLM != nil, "on": on, "hint": hint, "model": s.model()},
 			"counts": s.Journal.Counts(),
 		})
@@ -181,10 +185,46 @@ func (s *Server) adminRoutes() http.Handler {
 		}
 		writeJSON(w, 200, map[string]string{"deleted": r.PathValue("file")})
 	})
+	mux.HandleFunc("GET /__admin/resources", func(w http.ResponseWriter, r *http.Request) {
+		if s.Res == nil {
+			writeJSON(w, 200, resource.Snapshot{Rules: []*resource.Rule{}, Items: map[string]map[string]any{}})
+			return
+		}
+		writeJSON(w, 200, s.Res.Snapshot())
+	})
+	mux.HandleFunc("POST /__admin/resources", func(w http.ResponseWriter, r *http.Request) {
+		var rule resource.Rule
+		if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		if s.Res == nil {
+			writeJSON(w, 409, map[string]string{"error": "no resource store"})
+			return
+		}
+		if err := s.Res.Add(&rule); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 201, map[string]string{"name": rule.Name})
+	})
+	mux.HandleFunc("DELETE /__admin/resources", func(w http.ResponseWriter, r *http.Request) {
+		if s.Res != nil {
+			s.Res.Reset()
+		}
+		writeJSON(w, 200, map[string]bool{"reset": true})
+	})
+
 	mux.HandleFunc("POST /__admin/reload", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.Stubs.Reload(); err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
+		}
+		if s.Res != nil {
+			if err := s.Res.Reload(); err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
 		}
 		writeJSON(w, 200, map[string]int{"mappings": s.Stubs.Len()})
 	})
@@ -231,4 +271,14 @@ func (s *Server) model() string {
 		return ""
 	}
 	return s.LLM.Model
+}
+
+func (s *Server) resourceNames() []string {
+	if s.Res == nil {
+		return []string{}
+	}
+	if n := s.Res.Names(); n != nil {
+		return n
+	}
+	return []string{}
 }

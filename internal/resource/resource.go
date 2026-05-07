@@ -1,0 +1,449 @@
+// Package resource gives the mock simple state: a POST to a collection creates
+// an item, a GET on the item returns it (404 before it exists), PATCH merges,
+// DELETE removes, a GET on the collection lists. Rules live in
+// <dir>/resources.json:
+//
+//	{"persist": false,
+//	 "resources": [{
+//	   "name": "github-repos",
+//	   "collection": "/api/v3/orgs/{owner}/repos",
+//	   "item": "/api/v3/repos/{owner}/{name}",
+//	   "fromBody": {"name": "$.name"},
+//	   "conflictStatus": 422,
+//	   "defaults": {"id": "{{seq}}", "full_name": "{{owner}}/{{name}}", "permissions": {"admin": true}}
+//	 }]}
+//
+// Variables come from the collection path ({owner}) and from the body
+// (fromBody). The stored item is defaults (with {{var}}, {{seq}}, {{uuid}},
+// {{now}} filled in) overlaid with the request body. With persist, items are
+// kept in <dir>/resources.state.json across restarts.
+package resource
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tggo/mockapot/internal/jsonpath"
+)
+
+type Rule struct {
+	Name           string            `json:"name"`
+	Collection     string            `json:"collection"`               // POST creates, GET lists
+	Item           string            `json:"item"`                     // GET, PATCH, PUT, DELETE
+	FromBody       map[string]string `json:"fromBody,omitempty"`       // var -> JSONPath in the create body
+	ConflictStatus int               `json:"conflictStatus,omitempty"` // when the item exists; default 409
+	Defaults       json.RawMessage   `json:"defaults,omitempty"`       // object merged under the body
+
+	coll, item *pattern
+}
+
+type File struct {
+	Persist   bool    `json:"persist,omitempty"`
+	Resources []*Rule `json:"resources"`
+}
+
+// Store holds the rules and the items (rule name -> item path -> object).
+type Store struct {
+	mu    sync.Mutex
+	dir   string
+	file  File
+	items map[string]map[string]map[string]any
+	order map[string][]string // creation order per rule, for listing
+	seq   int
+}
+
+func (s *Store) rulesPath() string { return filepath.Join(s.dir, "resources.json") }
+func (s *Store) statePath() string { return filepath.Join(s.dir, "resources.state.json") }
+
+// Open reads <dir>/resources.json (missing = no rules) and, with persist, the saved state.
+func Open(dir string) (*Store, error) {
+	s := &Store{dir: dir}
+	return s, s.Reload()
+}
+
+// Reload re-reads the rules; items are kept.
+func (s *Store) Reload() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var f File
+	b, err := os.ReadFile(s.rulesPath())
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil {
+		if err := json.Unmarshal(b, &f); err != nil {
+			return fmt.Errorf("resources.json: %w", err)
+		}
+	}
+	for _, r := range f.Resources {
+		if err := r.compile(); err != nil {
+			return err
+		}
+	}
+	s.file = f
+	if s.items == nil {
+		s.items, s.order = map[string]map[string]map[string]any{}, map[string][]string{}
+		if f.Persist {
+			s.loadState()
+		}
+	}
+	return nil
+}
+
+func (r *Rule) compile() error {
+	if r.Name == "" || r.Collection == "" || r.Item == "" {
+		return fmt.Errorf("resource rule needs name, collection and item")
+	}
+	var err error
+	if r.coll, err = compile(r.Collection); err != nil {
+		return err
+	}
+	if r.item, err = compile(r.Item); err != nil {
+		return err
+	}
+	known := map[string]bool{}
+	for _, v := range r.coll.vars {
+		known[v] = true
+	}
+	for v, p := range r.FromBody {
+		if err := jsonpath.Valid(p); err != nil {
+			return fmt.Errorf("resource %s fromBody %s: %w", r.Name, v, err)
+		}
+		known[v] = true
+	}
+	for _, v := range r.item.vars {
+		if !known[v] {
+			return fmt.Errorf("resource %s: item var {%s} comes neither from the collection path nor fromBody", r.Name, v)
+		}
+	}
+	if len(r.Defaults) > 0 {
+		var m map[string]any
+		if json.Unmarshal(r.Defaults, &m) != nil {
+			return fmt.Errorf("resource %s: defaults must be a JSON object", r.Name)
+		}
+	}
+	return nil
+}
+
+// Add appends a rule and writes resources.json.
+func (s *Store) Add(r *Rule) error {
+	if err := r.compile(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rules := []*Rule{}
+	for _, x := range s.file.Resources {
+		if x.Name != r.Name {
+			rules = append(rules, x)
+		}
+	}
+	s.file.Resources = append(rules, r)
+	b, _ := json.MarshalIndent(s.file, "", "  ")
+	return os.WriteFile(s.rulesPath(), append(b, '\n'), 0o644)
+}
+
+// Reset forgets every item (and the saved state).
+func (s *Store) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.items, s.order, s.seq = map[string]map[string]map[string]any{}, map[string][]string{}, 0
+	os.Remove(s.statePath())
+}
+
+// Snapshot is what GET /__admin/resources shows.
+type Snapshot struct {
+	Persist bool                      `json:"persist"`
+	Rules   []*Rule                   `json:"rules"`
+	Items   map[string]map[string]any `json:"items"` // rule -> item path -> object
+}
+
+func (s *Store) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := Snapshot{Persist: s.file.Persist, Rules: s.file.Resources, Items: map[string]map[string]any{}}
+	if out.Rules == nil {
+		out.Rules = []*Rule{}
+	}
+	for name, m := range s.items {
+		out.Items[name] = map[string]any{}
+		for k, v := range m {
+			out.Items[name][k] = v
+		}
+	}
+	return out
+}
+
+// Result of handling a request.
+type Result struct {
+	Status int
+	Body   any
+	Rule   string
+	Note   string
+}
+
+// Handle answers r if a rule covers its path; ok=false otherwise.
+func (s *Store) Handle(r *http.Request, body []byte) (res Result, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := strings.TrimSuffix(r.URL.Path, "/")
+	for _, rule := range s.file.Resources {
+		if vars, hit := rule.item.match(path); hit {
+			return s.onItem(rule, r.Method, path, vars, body), true
+		}
+		if vars, hit := rule.coll.match(path); hit {
+			switch r.Method {
+			case http.MethodPost:
+				return s.create(rule, vars, body), true
+			case http.MethodGet:
+				return s.list(rule, path), true
+			}
+		}
+	}
+	return Result{}, false
+}
+
+func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
+	var in map[string]any
+	if len(strings.TrimSpace(string(body))) > 0 {
+		if json.Unmarshal(body, &in) != nil {
+			return Result{Status: 400, Rule: rule.Name, Body: errBody("body must be a JSON object"), Note: "bad body"}
+		}
+	}
+	if in == nil {
+		in = map[string]any{}
+	}
+	for v, p := range rule.FromBody {
+		vals, _ := jsonpath.Find(in, p)
+		if len(vals) != 1 || jsonpath.String(vals[0]) == "" {
+			return Result{Status: 422, Rule: rule.Name, Body: errBody("missing " + p + " in body"), Note: "no " + v}
+		}
+		vars[v] = jsonpath.String(vals[0])
+	}
+	key := rule.item.fill(vars)
+	if s.items[rule.Name] == nil {
+		s.items[rule.Name] = map[string]map[string]any{}
+	}
+	if _, exists := s.items[rule.Name][key]; exists {
+		st := rule.ConflictStatus
+		if st == 0 {
+			st = http.StatusConflict
+		}
+		return Result{Status: st, Rule: rule.Name, Body: errBody("already exists: " + key), Note: "exists " + key}
+	}
+	s.seq++
+	obj := s.defaults(rule, vars)
+	for k, v := range in {
+		obj[k] = v
+	}
+	s.items[rule.Name][key] = obj
+	s.order[rule.Name] = append(s.order[rule.Name], key)
+	s.save()
+	return Result{Status: http.StatusCreated, Rule: rule.Name, Body: obj, Note: "created " + key}
+}
+
+func (s *Store) list(rule *Rule, collPath string) Result {
+	out := []any{}
+	// Items whose collection is this path: refill the collection template from each item's vars.
+	for _, key := range s.order[rule.Name] {
+		obj, ok := s.items[rule.Name][key]
+		if !ok {
+			continue
+		}
+		vars, _ := rule.item.match(key)
+		if rule.coll.fill(vars) == collPath {
+			out = append(out, obj)
+		}
+	}
+	return Result{Status: 200, Rule: rule.Name, Body: out, Note: fmt.Sprintf("list %d", len(out))}
+}
+
+func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, body []byte) Result {
+	obj, ok := s.items[rule.Name][key]
+	if !ok && method != http.MethodPut {
+		return Result{Status: 404, Rule: rule.Name, Body: errBody("Not Found"), Note: "no " + key}
+	}
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		return Result{Status: 200, Rule: rule.Name, Body: obj, Note: "get " + key}
+	case http.MethodDelete:
+		delete(s.items[rule.Name], key)
+		s.save()
+		return Result{Status: http.StatusNoContent, Rule: rule.Name, Note: "deleted " + key}
+	case http.MethodPatch, http.MethodPut:
+		var in map[string]any
+		if json.Unmarshal(body, &in) != nil {
+			return Result{Status: 400, Rule: rule.Name, Body: errBody("body must be a JSON object"), Note: "bad body"}
+		}
+		status := 200
+		if !ok { // PUT creates
+			if s.items[rule.Name] == nil {
+				s.items[rule.Name] = map[string]map[string]any{}
+			}
+			s.seq++
+			obj, status = s.defaults(rule, vars), http.StatusCreated
+			s.order[rule.Name] = append(s.order[rule.Name], key)
+		}
+		for k, v := range in {
+			obj[k] = v
+		}
+		s.items[rule.Name][key] = obj
+		s.save()
+		return Result{Status: status, Rule: rule.Name, Body: obj, Note: strings.ToLower(method) + " " + key}
+	}
+	return Result{Status: http.StatusMethodNotAllowed, Rule: rule.Name, Body: errBody("method not allowed"), Note: method}
+}
+
+// defaults renders the rule's defaults: {{var}} from vars, {{seq}} (a number
+// when it is the whole string), {{uuid}}, {{now}}.
+func (s *Store) defaults(rule *Rule, vars map[string]string) map[string]any {
+	obj := map[string]any{}
+	if len(rule.Defaults) == 0 {
+		return obj
+	}
+	json.Unmarshal(rule.Defaults, &obj)
+	var fill func(v any) any
+	fill = func(v any) any {
+		switch t := v.(type) {
+		case string:
+			if t == "{{seq}}" {
+				return s.seq
+			}
+			return placeholder.ReplaceAllStringFunc(t, func(m string) string {
+				name := m[2 : len(m)-2]
+				switch name {
+				case "seq":
+					return strconv.Itoa(s.seq)
+				case "uuid":
+					return uuid()
+				case "now":
+					return time.Now().UTC().Format(time.RFC3339)
+				}
+				if x, ok := vars[name]; ok {
+					return x
+				}
+				return m
+			})
+		case map[string]any:
+			for k, c := range t {
+				t[k] = fill(c)
+			}
+		case []any:
+			for i, c := range t {
+				t[i] = fill(c)
+			}
+		}
+		return v
+	}
+	return fill(obj).(map[string]any)
+}
+
+var placeholder = regexp.MustCompile(`\{\{[A-Za-z_][A-Za-z0-9_]*\}\}`)
+
+func errBody(msg string) map[string]string { return map[string]string{"message": msg} }
+
+type state struct {
+	Seq   int                                  `json:"seq"`
+	Items map[string]map[string]map[string]any `json:"items"`
+	Order map[string][]string                  `json:"order"`
+}
+
+func (s *Store) save() {
+	if !s.file.Persist {
+		return
+	}
+	b, _ := json.MarshalIndent(state{s.seq, s.items, s.order}, "", "  ")
+	os.WriteFile(s.statePath(), b, 0o644)
+}
+
+func (s *Store) loadState() {
+	b, err := os.ReadFile(s.statePath())
+	if err != nil {
+		return
+	}
+	var st state
+	if json.Unmarshal(b, &st) == nil && st.Items != nil {
+		s.seq, s.items, s.order = st.Seq, st.Items, st.Order
+		if s.order == nil {
+			s.order = map[string][]string{}
+		}
+	}
+}
+
+// ---------- path patterns ----------
+
+type pattern struct {
+	tmpl string
+	re   *regexp.Regexp
+	vars []string
+}
+
+var varRe = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+func compile(tmpl string) (*pattern, error) {
+	if !strings.HasPrefix(tmpl, "/") {
+		return nil, fmt.Errorf("path %q must start with /", tmpl)
+	}
+	tmpl = strings.TrimSuffix(tmpl, "/")
+	p := &pattern{tmpl: tmpl}
+	var b strings.Builder
+	b.WriteString("^")
+	last := 0
+	for _, m := range varRe.FindAllStringSubmatchIndex(tmpl, -1) {
+		b.WriteString(regexp.QuoteMeta(tmpl[last:m[0]]))
+		b.WriteString("([^/]+)")
+		p.vars = append(p.vars, tmpl[m[2]:m[3]])
+		last = m[1]
+	}
+	b.WriteString(regexp.QuoteMeta(tmpl[last:]))
+	b.WriteString("$")
+	var err error
+	p.re, err = regexp.Compile(b.String())
+	return p, err
+}
+
+func (p *pattern) match(path string) (map[string]string, bool) {
+	m := p.re.FindStringSubmatch(path)
+	if m == nil {
+		return nil, false
+	}
+	vars := map[string]string{}
+	for i, v := range p.vars {
+		vars[v] = m[i+1]
+	}
+	return vars, true
+}
+
+func (p *pattern) fill(vars map[string]string) string {
+	return varRe.ReplaceAllStringFunc(p.tmpl, func(m string) string { return vars[m[1:len(m)-1]] })
+}
+
+func uuid() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// Names lists rule names (for status).
+func (s *Store) Names() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, r := range s.file.Resources {
+		out = append(out, r.Name)
+	}
+	sort.Strings(out)
+	return out
+}

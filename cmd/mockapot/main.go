@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"flag"
 	"github.com/tggo/mockapot/internal/gitrepo"
+	"github.com/tggo/mockapot/internal/resource"
 	"log"
 	"net/http"
 	"net/url"
@@ -66,6 +67,9 @@ func main() {
 		if srv.Target, err = url.Parse(*record); err != nil {
 			log.Fatal(err)
 		}
+	}
+	if srv.Res, err = resource.Open(*dir); err != nil {
+		log.Fatal(err)
 	}
 	srv.Git = &gitrepo.Handler{}
 	if *gitStore {
