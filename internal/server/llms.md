@@ -23,7 +23,7 @@ The first source that can answer wins:
 5. **spec**: an OpenAPI 3 / Swagger 2 operation (`<dir>/specs/`) that has an explicit `example`
 6. **llm**: if on, Claude Haiku invents a realistic answer (following the spec schema and status when the path is in a spec) and it is **saved as a stub** (`llm-*.json`). The same request is then instant and identical.
 7. **spec**: data generated from the schema (LLM off)
-8. **miss**: 404 `{"mockapot": "...", "request": "..."}`
+8. **miss**: 404 `{"mockapot": "...", "request": "...", "nearest": [...]}`. `nearest` (also in the journal entry as `hints`) lists up to 3 stubs that almost matched, closest first: `{"stub","method","path","distance","why":["path: want /api/v3/graphql, got /api/graphql", "header Authorization: missing", ...]}`. Read `why` before writing a new stub: often the fix is one character in an existing one.
 
 Every request goes to a journal: method, URI, request and response headers and bodies (≤64 KB), source, stub file, status, timings, LLM time, errors.
 

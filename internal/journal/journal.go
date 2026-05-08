@@ -37,6 +37,16 @@ type Entry struct {
 	Truncated   bool                `json:"truncated,omitempty"`
 	DurationMS  float64             `json:"durationMs"`
 	LLMMS       float64             `json:"llmMs,omitempty"`
+	Hints       []Hint              `json:"hints,omitempty"` // miss only: nearest stubs and why they did not match
+}
+
+// Hint is a stub that almost answered a missed request.
+type Hint struct {
+	Stub     string   `json:"stub"`
+	Method   string   `json:"method"`
+	Path     string   `json:"path"`
+	Distance int      `json:"distance"` // path edit distance + 6 per other mismatch
+	Why      []string `json:"why"`
 }
 
 // MaxBody caps stored bodies; the client still gets the full body.

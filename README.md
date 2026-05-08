@@ -3,6 +3,7 @@
 Local mock server for running a service in isolation. One Go binary; each request is answered by the first source that can:
 
 1. **Stub**: WireMock-format files in `mocks/mappings/*.json` (+ `mocks/__files/`). Hand-written, recorded or LLM-made.
+1. **Miss hints**: a 404 lists the 3 nearest stubs and why each did not match (method, path, header, query, body), in the response, the journal and the dashboard.
 1. **State**: rules in `mocks/resources.json` make collections stateful (POST creates, GET returns, 404 before, conflict on repeat, list, PATCH, DELETE). Admin: `GET|POST|DELETE /__admin/resources`.
 1. **Git**: `git push` to `/<owner>/<repo>.git` works out of the box (pack accepted and discarded). `-git-store` keeps pushes in bare repos under `mocks/git/` (needs `git`), so they can be cloned or inspected with `git log`.
 2. **OpenAPI**: every spec in `mocks/specs/` (OpenAPI 3 or Swagger 2). Uses the spec example, else data generated from the schema (seeded by URL, so it's stable).

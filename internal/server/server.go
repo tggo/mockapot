@@ -64,6 +64,7 @@ func (s *Server) Init(llmOn bool, hint string) {
 type outcome struct {
 	source, mapping, detail string
 	llmMS                   float64
+	hints                   []journal.Hint
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +93,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Source: out.source, Mapping: out.mapping, Detail: out.detail,
 		Status: rec.status, RespHeaders: w.Header(), RespSize: rec.n,
 		Truncated:  len(body) > journal.MaxBody || rec.n > journal.MaxBody,
-		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS,
+		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS, Hints: out.hints,
 	}
 	e.ReqBody, e.ReqBodyEnc = journal.Body(body)
 	e.RespBody, e.RespBodyEnc = journal.Body(rec.body.Bytes())
@@ -148,10 +149,16 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		return
 	}
 	out.source = "miss"
-	writeJSON(w, http.StatusNotFound, map[string]string{
+	out.hints = s.Stubs.Nearest(r, body, 3)
+	miss := map[string]any{
 		"mockapot": "no stub, no OpenAPI operation, LLM off",
 		"request":  r.Method + " " + r.URL.RequestURI(),
-	})
+	}
+	if len(out.hints) > 0 {
+		miss["nearest"] = out.hints
+		out.detail = "nearest: " + out.hints[0].Stub
+	}
+	writeJSON(w, http.StatusNotFound, miss)
 }
 
 // Config returns whether the LLM is on and its hint.

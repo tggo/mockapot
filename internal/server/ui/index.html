@@ -24,7 +24,7 @@
   --acc:#7fb800; --acc-text:#456500; --sel:#eef7d6;
   --ai:#6d4ee0; --ai-text:#5536c8; --ai-bg:#ece7ff;
   --red:#d62f43; --red-ink:#fff; --amber:#c98a00; --amber-text:#7a5a00; --green:#1e9e57;
-  --h-gray:#e4e7ea; --h-blue:#dbe9ff; --h-blue-t:#1d4f9c; --h-yel:#fff1b8; --h-yel-t:#7a5a00; --h-grn:#dcf3e6; --h-grn-t:#1f6b43;
+  --h-gray:#e4e7ea; --h-blue:#dbe9ff; --h-blue-t:#1d4f9c; --h-yel:#fff1b8; --h-yel-t:#7a5a00; --h-grn:#dcf3e6; --h-grn-t:#1f6b43; --h-pink:#fde4ef; --h-pink-t:#8a2456;
   --well:#f6f7f4;
   --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   color-scheme:light;
@@ -35,7 +35,7 @@ html.dark{
   --acc:#b6e635; --acc-text:#b6e635; --sel:#171d0c;
   --ai:#a48dff; --ai-text:#b3a0ff; --ai-bg:#1b1630;
   --red:#ff5d6c; --red-ink:#1d0306; --amber:#f0b429; --amber-text:#f0b429; --green:#3ddc84;
-  --h-gray:#20252b; --h-blue:#13243d; --h-blue-t:#8fb8ff; --h-yel:#2b2309; --h-yel-t:#f0c95a; --h-grn:#10291d; --h-grn-t:#7fd6a4;
+  --h-gray:#20252b; --h-blue:#13243d; --h-blue-t:#8fb8ff; --h-yel:#2b2309; --h-yel-t:#f0c95a; --h-grn:#10291d; --h-grn-t:#7fd6a4; --h-pink:#2e1220; --h-pink-t:#f2a1c6;
   --well:#080a0c;
   color-scheme:dark;
 }
@@ -89,7 +89,18 @@ textarea.in{height:auto;padding:6px 8px;resize:vertical;width:100%;min-height:15
 .c-spec{background:var(--h-blue);color:var(--h-blue-t)}
 .c-rec{background:var(--h-yel);color:var(--h-yel-t)}
 .c-git{background:var(--h-grn);color:var(--h-grn-t)}
+.c-state{background:var(--h-pink);color:var(--h-pink-t)}
 .c-llm{background:var(--ai-bg);color:var(--ai-text)}
+.hints{list-style:none;margin:0;padding:0}
+.hints li{padding:6px 0;border-top:1px solid var(--line)}
+.hints li:first-child{border-top:0;padding-top:0}
+.hints li:last-child{padding-bottom:0}
+.hints .hh{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap}
+.hints .hp{font-weight:700;overflow-wrap:anywhere;min-width:0}
+.hints .hm{display:contents}
+.hints .go{margin-left:auto;height:20px;min-height:0}
+.hints .why{margin:4px 0 0;padding-left:14px;color:var(--dim)}
+.hints .why li{border:0;padding:1px 0;overflow-wrap:anywhere}
 .c-miss,.c-error{background:var(--red);color:var(--red-ink)}
 .inv{display:inline-block;background:var(--ink);color:var(--paper);padding:0 5px;font-weight:700;font-size:10.5px;line-height:16px;letter-spacing:.06em}
 .st4{color:var(--amber-text);font-weight:700} .st5{color:var(--red);font-weight:700}
@@ -236,14 +247,16 @@ kbd{font:inherit;font-size:10.5px}
   .top{flex-wrap:wrap;padding:6px 10px;gap:8px}
   .tele{margin-left:0;flex-wrap:wrap;gap:10px}
   .status{display:none}
-  /* 8 cells do not fit one row: 4x2 grid so miss/error stay visible without scrolling */
-  .strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 10px 0}
+  /* 9 cells do not fit one row: 3x3 grid so miss/error stay visible without scrolling */
+  .strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 10px 0}
   .cell{min-width:0;padding:6px 8px;border-bottom:1px solid var(--line)}
-  .cell:nth-child(4n){border-right:0}
-  .cell:nth-child(n+5){border-bottom:0}
+  .cell:nth-child(3n){border-right:0}
+  .cell:nth-child(n+7){border-bottom:0}
   .hbw{display:none}
   main{padding:10px;gap:10px}
   .b,.sw,.stab,.in{min-height:44px} .in,textarea.in{font-size:16px}
+  .hints .hm{display:flex;flex:1 0 100%;align-items:center;justify-content:space-between;gap:8px}
+  .hints .go{min-height:44px;height:auto}
   #llmMobile{padding:8px 10px}
   #llmMobile .in{max-width:none}
   table{min-width:560px}
@@ -276,6 +289,7 @@ kbd{font:inherit;font-size:10.5px}
     <button class="cell" data-src="spec"><span class="k"><span class="c c-spec">spec</span></span><span class="n" id="c-spec">0</span></button>
     <button class="cell ai" data-src="llm"><span class="k"><span class="c c-llm">◆ llm</span></span><span class="n" id="c-llm">0</span></button>
     <button class="cell" data-src="rec"><span class="k"><span class="c c-rec">rec</span></span><span class="n" id="c-rec">0</span></button>
+    <button class="cell" data-src="state"><span class="k"><span class="c c-state">state</span></span><span class="n" id="c-state">0</span></button>
     <button class="cell" data-src="git"><span class="k"><span class="c c-git">git</span></span><span class="n" id="c-git">0</span></button>
     <button class="cell" data-src="miss"><span class="k">miss</span><span class="n" id="c-miss">0</span></button>
     <button class="cell" data-src="error"><span class="k">error</span><span class="n" id="c-error">0</span></button>
@@ -365,7 +379,7 @@ const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.
 
 const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [], tab: "meta" };
 const MAX = 500;
-const SOURCES = ["stub", "spec", "llm", "rec", "git", "miss", "error"];
+const SOURCES = ["stub", "state", "spec", "llm", "rec", "git", "miss", "error"];
 $("selfUrl").textContent = location.origin;
 
 /* ---------- theme ---------- */
@@ -592,7 +606,7 @@ async function select(id, keepScroll) {
     const bCurl = el("button", { class: "b", text: "copy curl" });
     bCurl.onclick = () => navigator.clipboard.writeText(curl(e)).then(() => toast("curl copied"));
     acts.append(bCurl);
-    if (!["stub", "llm", "rec", "git"].includes(e.source) && e.status) {
+    if (!["stub", "llm", "rec", "git", "state"].includes(e.source) && e.status) {
       const bPin = el("button", { class: "b b-pri", text: "pin as stub", title: "freeze this exact response into a stub file" });
       bPin.onclick = () => pin(e); acts.append(bPin);
     }
@@ -612,7 +626,9 @@ async function select(id, keepScroll) {
     add("time", new Date(e.time).toISOString());
     add("host", e.host); add("client", e.remote);
     if (e.truncated) add("note", "body over 64 KB, stored truncated");
-    d.append(acts, kv,
+    d.append(acts, kv);
+    if (e.hints && e.hints.length) d.append(hintsBlock(e.hints));
+    d.append(
       el("div", { class: "xb" + (ai ? " ai" : "") },
         el("div", { class: "xl", text: "request" }),
         el("div", { class: "xv" }, el("span", { class: "inv", text: e.method }), " ", el("b", { text: e.uri })),
@@ -631,6 +647,19 @@ async function select(id, keepScroll) {
         el("div", { class: "xl", text: "headers · " + Object.keys(e.respHeaders || {}).length }), headerTable(e.respHeaders)),
       bodyBlock("body", e.respBody, ai, e.respBodyEnc, e.respSize));
   }
+}
+// Nearest stubs for a miss: what almost matched and why it did not.
+function hintsBlock(hints) {
+  const ul = el("ul", { class: "hints" });
+  for (const h of hints) {
+    const go = el("button", { class: "b go", text: "show stub ›", "aria-label": "Show stub " + h.stub });
+    go.onclick = () => showView("stubs", h.stub);
+    ul.append(el("li", {},
+      el("div", { class: "hh" }, el("span", { class: "inv", text: h.method }), el("span", { class: "hp", text: h.path }),
+        el("span", { class: "hm" }, el("span", { class: "note tn", text: "distance " + h.distance }), go)),
+      el("ul", { class: "why" }, ...h.why.map((w) => el("li", { text: w })))));
+  }
+  return el("div", { class: "xb" }, el("div", { class: "xl", text: "nearest stubs · " + hints.length }), el("div", { class: "xv" }, ul));
 }
 async function pin(e) {
   const ct = ((e.respHeaders || {})["Content-Type"] || [""])[0];
