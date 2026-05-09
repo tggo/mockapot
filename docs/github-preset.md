@@ -1,0 +1,51 @@
+# GitHub preset: research notes (2026-12-03)
+
+Question (MOCKAPOT-9): can the official OpenAPI description and/or the LLM mode give GitHub answers that Backstage's GitHub actions accept, so stubs stop being hand-written?
+
+## Source
+
+- Repo `github/rest-api-description`, commit `6d14f829a5` (2026-12-03T04:37Z).
+- `descriptions/api.github.com/api.github.com.json`: 14.5 MB, OpenAPI 3.0.3, 845 paths, 1288 operations, server `https://api.github.com`.
+- `descriptions/ghes-3.23/ghes-3.23.json`: 12.0 MB, server `{protocol}://{hostname}/api/v3`.
+- Download: 2.3 s (api.github.com), 4.1 s (ghes-3.23) on the home line.
+- Examples: 933 of 1288 operations have a 2xx example, via `examples` → `$ref` to `components.examples` (542). mockapot already reads `examples`.
+
+## Spec only (`specs/ghes-3.23.json`, LLM off)
+
+- mockapot loads it in under 1 s; the process then holds about 650 MB RSS (kin-openapi keeps the whole resolved document).
+- Bug found and fixed: the GHES server URL has variables, `url.Parse` failed on `{protocol}`, so the `/api/v3` base path was lost and nothing matched. Variables are now filled with their defaults first.
+- Every call answered in under 1 ms with the documented shape, including `permissions` on `GET /repos/{owner}/{repo}` (the field whose absence broke Backstage).
+- But the data is the example's: `octocat/Hello-World`, `https://api.github.com/...` URLs, a fixed blob sha for every blob, PR #1347. Usable for "does the client parse it", not for a flow that reads back what it created.
+
+## LLM mode (no spec, hint "GitHub Enterprise Server REST API v3")
+
+| call | status | first call | shape |
+|---|---|---|---|
+| GET repos/{o}/{r} | 200 | 10.0 s | right names, `permissions` present (pull only) |
+| POST orgs/{o}/repos | 201 | 11.9 s | right names, admin permissions, URLs on the mock host |
+| POST git/blobs | 201 | 3.3 s | sha only |
+| POST pulls | 201 | 7.8 s | number 1, head ref, mock URL |
+
+Right names and plausible shapes, but 3–12 s per new request (cached afterwards), and not consistent: one answer used `github.com` URLs, the next the mock host. With the spec loaded, spec examples win over the LLM, so these paths never reach it. Verdict: useful for endpoints nobody wrote rules for, not as the base.
+
+## What the preset does instead
+
+`-preset github` writes into the mocks dir (never overwriting):
+
+- `resources.json`: stateful repos (`POST /api/v3/orgs/{owner}/repos` → `/api/v3/repos/{owner}/{name}`, 404 before, 422 on repeat, `permissions` admin) and pulls (numbered per repo from 1).
+- `mappings/gh-*.json`: templated stubs for users/orgs, git blobs/trees/commits (sha = sha1 of the body), refs create/update, commits list, branch protection, a GraphQL fallback.
+- `specs/ghes-3.23.json` (pinned commit; `-preset-spec=false` skips it): everything else answers with the documented shape.
+- git push works through the built-in git handler.
+
+Measured: the Backstage "new service" sequence (user, repo 404, create, 422, get, git push via isomorphic-git, branch protection, commits, blobs, refs, PR, GraphQL, contents) runs end to end against a fresh `-preset github` dir, every call answered.
+
+## Known gaps
+
+- `head`/`base` of a created PR are the request strings, not GitHub's `{ref, sha, repo}` objects.
+- `contents/...` comes from the spec example (octokit README), not from what was pushed.
+- GraphQL has only a fallback; add `graphqlOperation` stubs for real queries.
+
+## Re-evaluate when
+
+- The spec commit is bumped (check `CHANGELOG.md` in the repo for removed paths).
+- Haiku latency drops under ~1 s: then LLM could fill uncovered endpoints by default.

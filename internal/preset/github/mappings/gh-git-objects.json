@@ -1,0 +1,6 @@
+{"name": "github preset: git blobs, trees, commits (sha = sha1 of the body)",
+ "priority": 7,
+ "request": {"method": "POST", "urlPathPattern": "/api/v3/repos/[^/]+/[^/]+/git/(blobs|trees|commits)"},
+ "response": {"status": 201, "transformers": ["response-template"],
+   "jsonBody": {"sha": "{{sha1 request.body}}", "url": "http://{{request.host}}{{request.path}}/{{sha1 request.body}}",
+     "tree": {"sha": "{{sha1 request.body}}"}, "message": "{{jsonPath request.body '$.message'}}"}}}

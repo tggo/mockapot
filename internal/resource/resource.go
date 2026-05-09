@@ -13,8 +13,11 @@
 //	   "defaults": {"id": "{{seq}}", "full_name": "{{owner}}/{{name}}", "permissions": {"admin": true}}
 //	 }]}
 //
-// Variables come from the collection path ({owner}) and from the body
-// (fromBody). The stored item is defaults (with {{var}}, {{seq}}, {{uuid}},
+// Variables come from the collection path ({owner}), from the body
+// (fromBody), and {seq}, the create counter (for numbered items like PRs).
+// In defaults, {{host}} is the Host the client called (links back to the mock).
+// {{seq}} counts creates per collection path, so each repo's PRs start at 1.
+// The stored item is defaults (with {{var}}, {{seq}}, {{uuid}},
 // {{now}} filled in) overlaid with the request body. With persist, items are
 // kept in <dir>/resources.state.json across restarts.
 package resource
@@ -59,7 +62,7 @@ type Store struct {
 	file  File
 	items map[string]map[string]map[string]any
 	order map[string][]string // creation order per rule, for listing
-	seq   int
+	seqs  map[string]int      // creates per collection path ({seq})
 }
 
 func (s *Store) rulesPath() string { return filepath.Join(s.dir, "resources.json") }
@@ -92,7 +95,7 @@ func (s *Store) Reload() error {
 	}
 	s.file = f
 	if s.items == nil {
-		s.items, s.order = map[string]map[string]map[string]any{}, map[string][]string{}
+		s.items, s.order, s.seqs = map[string]map[string]map[string]any{}, map[string][]string{}, map[string]int{}
 		if f.Persist {
 			s.loadState()
 		}
@@ -111,7 +114,7 @@ func (r *Rule) compile() error {
 	if r.item, err = compile(r.Item); err != nil {
 		return err
 	}
-	known := map[string]bool{}
+	known := map[string]bool{"seq": true} // {seq} in item = the create counter (PR numbers)
 	for _, v := range r.coll.vars {
 		known[v] = true
 	}
@@ -157,7 +160,7 @@ func (s *Store) Add(r *Rule) error {
 func (s *Store) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.items, s.order, s.seq = map[string]map[string]map[string]any{}, map[string][]string{}, 0
+	s.items, s.order, s.seqs = map[string]map[string]map[string]any{}, map[string][]string{}, map[string]int{}
 	os.Remove(s.statePath())
 }
 
@@ -199,9 +202,11 @@ func (s *Store) Handle(r *http.Request, body []byte) (res Result, ok bool) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	for _, rule := range s.file.Resources {
 		if vars, hit := rule.item.match(path); hit {
+			vars["host"] = r.Host
 			return s.onItem(rule, r.Method, path, vars, body), true
 		}
 		if vars, hit := rule.coll.match(path); hit {
+			vars["host"] = r.Host
 			switch r.Method {
 			case http.MethodPost:
 				return s.create(rule, vars, body), true
@@ -230,6 +235,9 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 		}
 		vars[v] = jsonpath.String(vals[0])
 	}
+	coll := rule.coll.fill(vars)
+	n := s.seqs[coll] + 1
+	vars["seq"] = strconv.Itoa(n)
 	key := rule.item.fill(vars)
 	if s.items[rule.Name] == nil {
 		s.items[rule.Name] = map[string]map[string]any{}
@@ -241,8 +249,8 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 		}
 		return Result{Status: st, Rule: rule.Name, Body: errBody("already exists: " + key), Note: "exists " + key}
 	}
-	s.seq++
-	obj := s.defaults(rule, vars)
+	s.seqs[coll] = n
+	obj := s.defaults(rule, vars, n)
 	for k, v := range in {
 		obj[k] = v
 	}
@@ -290,8 +298,9 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 			if s.items[rule.Name] == nil {
 				s.items[rule.Name] = map[string]map[string]any{}
 			}
-			s.seq++
-			obj, status = s.defaults(rule, vars), http.StatusCreated
+			coll := rule.coll.fill(vars)
+			s.seqs[coll]++
+			obj, status = s.defaults(rule, vars, s.seqs[coll]), http.StatusCreated
 			s.order[rule.Name] = append(s.order[rule.Name], key)
 		}
 		for k, v := range in {
@@ -306,7 +315,7 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 
 // defaults renders the rule's defaults: {{var}} from vars, {{seq}} (a number
 // when it is the whole string), {{uuid}}, {{now}}.
-func (s *Store) defaults(rule *Rule, vars map[string]string) map[string]any {
+func (s *Store) defaults(rule *Rule, vars map[string]string, seq int) map[string]any {
 	obj := map[string]any{}
 	if len(rule.Defaults) == 0 {
 		return obj
@@ -317,13 +326,13 @@ func (s *Store) defaults(rule *Rule, vars map[string]string) map[string]any {
 		switch t := v.(type) {
 		case string:
 			if t == "{{seq}}" {
-				return s.seq
+				return seq
 			}
 			return placeholder.ReplaceAllStringFunc(t, func(m string) string {
 				name := m[2 : len(m)-2]
 				switch name {
 				case "seq":
-					return strconv.Itoa(s.seq)
+					return strconv.Itoa(seq)
 				case "uuid":
 					return uuid()
 				case "now":
@@ -353,7 +362,7 @@ var placeholder = regexp.MustCompile(`\{\{[A-Za-z_][A-Za-z0-9_]*\}\}`)
 func errBody(msg string) map[string]string { return map[string]string{"message": msg} }
 
 type state struct {
-	Seq   int                                  `json:"seq"`
+	Seqs  map[string]int                       `json:"seqs"`
 	Items map[string]map[string]map[string]any `json:"items"`
 	Order map[string][]string                  `json:"order"`
 }
@@ -362,7 +371,7 @@ func (s *Store) save() {
 	if !s.file.Persist {
 		return
 	}
-	b, _ := json.MarshalIndent(state{s.seq, s.items, s.order}, "", "  ")
+	b, _ := json.MarshalIndent(state{s.seqs, s.items, s.order}, "", "  ")
 	os.WriteFile(s.statePath(), b, 0o644)
 }
 
@@ -373,7 +382,10 @@ func (s *Store) loadState() {
 	}
 	var st state
 	if json.Unmarshal(b, &st) == nil && st.Items != nil {
-		s.seq, s.items, s.order = st.Seq, st.Items, st.Order
+		s.seqs, s.items, s.order = st.Seqs, st.Items, st.Order
+		if s.seqs == nil {
+			s.seqs = map[string]int{}
+		}
 		if s.order == nil {
 			s.order = map[string][]string{}
 		}

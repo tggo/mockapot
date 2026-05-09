@@ -89,7 +89,14 @@ func basePath(doc *openapi3.T) string {
 	if len(doc.Servers) == 0 {
 		return "/"
 	}
-	u, err := url.Parse(doc.Servers[0].URL)
+	// Fill server variables ({protocol}://{hostname}/api/v3) with their defaults first.
+	raw := doc.Servers[0].URL
+	for name, v := range doc.Servers[0].Variables {
+		if v != nil {
+			raw = strings.ReplaceAll(raw, "{"+name+"}", v.Default)
+		}
+	}
+	u, err := url.Parse(raw)
 	if err != nil || u.Path == "" {
 		return "/"
 	}

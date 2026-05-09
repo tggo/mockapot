@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"flag"
 	"github.com/tggo/mockapot/internal/gitrepo"
+	"github.com/tggo/mockapot/internal/preset"
 	"github.com/tggo/mockapot/internal/resource"
 	"log"
 	"net/http"
@@ -32,9 +33,18 @@ func main() {
 	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
 	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
+	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
+	presetSpec := flag.Bool("preset-spec", true, "with -preset: also download the API's OpenAPI spec into specs/ when missing")
 	flag.Parse()
 	loadDotEnv(".env")
 
+	if *presetName != "" {
+		wrote, err := preset.Apply(*presetName, *dir, *presetSpec)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("preset %s: %d new files in %s", *presetName, len(wrote), *dir)
+	}
 	stubs, err := stub.Open(*dir)
 	if err != nil {
 		log.Fatal(err)

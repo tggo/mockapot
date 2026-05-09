@@ -76,6 +76,10 @@ Admin calls, `/__ui/` and this guide are not journaled.
 - Response templating, only with `"transformers": ["response-template"]` in the response: `{{request.method}}`, `{{request.url}}`, `{{request.path}}`, `{{request.path.N}}` (0-based segment; `.[N]` and `request.pathSegments.[N]` also work), `{{request.query.x}}`, `{{request.headers.X-Y}}`, `{{request.host}}`, `{{request.body}}`, `{{jsonPath request.body '$.name'}}`, `{{sha1 request.body}}`, `{{sha1 (jsonPath request.body '$.content')}}`, `{{uuid}}`, `{{now}}`. Works in `body`, `jsonBody` strings (values are JSON-escaped) and headers. An unknown expression is left as is.
 - `priority`: lower wins (default 5). Not supported: scenarios/state, faults, delays.
 
+## Presets
+
+`mockapot -preset github` adds ready-made GitHub (Enterprise, `/api/v3`) mocks into the dir: stateful repos and pulls in `resources.json`, templated stubs `gh-*.json` (users, git blobs/trees/commits/refs, commits, branch protection, GraphQL fallback), and the GHES OpenAPI spec in `specs/` (`-preset-spec=false` skips the 12 MB download). Existing files are never overwritten, so edit them freely. Point the client at `http://<mock>/api/v3` (REST), `/api/graphql` and `/<owner>/<repo>.git` (git).
+
 ## Stateful resources
 
 For APIs where a create must be visible to a later read (create repo, then get repo). `<dir>/resources.json`:

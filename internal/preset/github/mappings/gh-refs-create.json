@@ -1,0 +1,6 @@
+{"name": "github preset: create ref",
+ "priority": 7,
+ "request": {"method": "POST", "urlPathPattern": "/api/v3/repos/[^/]+/[^/]+/git/refs"},
+ "response": {"status": 201, "transformers": ["response-template"],
+   "jsonBody": {"ref": "{{jsonPath request.body '$.ref'}}", "url": "http://{{request.host}}{{request.path}}",
+     "object": {"type": "commit", "sha": "{{jsonPath request.body '$.sha'}}"}}}}
