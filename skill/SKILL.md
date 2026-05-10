@@ -8,7 +8,7 @@ description: Run and control mockapot — our local mock HTTP server (~/code/moc
 One Go binary. Each request is answered by the first source that can:
 
 1. **stub** — WireMock-format file in `<dir>/mappings/*.json`
-1. **preset** — start with `-preset github` for a GitHub Enterprise mock (repos, PRs, git-data, push, spec)
+1. **preset** — start with `-preset github` for a GitHub Enterprise mock (repos, PRs, git-data, push; `-preset-spec` adds the full GHES spec, heavy)
 1. **state** — `<dir>/resources.json` rules: POST collection creates, GET item returns (404 before), list, PATCH, DELETE; `POST $B/__admin/resources` adds a rule, `DELETE $B/__admin/resources` resets
 1. **git** — `git push` to `$B/<owner>/<repo>.git` is accepted (discarded; with `-git-store` kept in `<dir>/git/`, cloneable)
 2. **rec** — record mode only: proxy to the real API, save the answer as a stub

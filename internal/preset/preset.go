@@ -84,7 +84,7 @@ func Apply(name, dir string, withSpec bool) ([]string, error) {
 		dst := filepath.Join(dir, "specs", p.Spec)
 		if _, err := os.Stat(dst); os.IsNotExist(err) {
 			if err := download(p.SpecURL, dst); err != nil {
-				return wrote, fmt.Errorf("spec: %w (start with -preset-spec=false to skip it)", err)
+				return wrote, fmt.Errorf("spec: %w (start without -preset-spec to skip it)", err)
 			}
 			wrote = append(wrote, dst)
 		}

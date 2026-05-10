@@ -34,7 +34,7 @@ func main() {
 	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
 	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
-	presetSpec := flag.Bool("preset-spec", true, "with -preset: also download the API's OpenAPI spec into specs/ when missing")
+	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~650 MB RAM; answers endpoints no rule or stub covers)")
 	flag.Parse()
 	loadDotEnv(".env")
 

@@ -78,7 +78,7 @@ Admin calls, `/__ui/` and this guide are not journaled.
 
 ## Presets
 
-`mockapot -preset github` adds ready-made GitHub (Enterprise, `/api/v3`) mocks into the dir: stateful repos and pulls in `resources.json`, templated stubs `gh-*.json` (users, git blobs/trees/commits/refs, commits, branch protection, GraphQL fallback), and the GHES OpenAPI spec in `specs/` (`-preset-spec=false` skips the 12 MB download). Existing files are never overwritten, so edit them freely. Point the client at `http://<mock>/api/v3` (REST), `/api/graphql` and `/<owner>/<repo>.git` (git).
+`mockapot -preset github` adds ready-made GitHub (Enterprise, `/api/v3`) mocks into the dir: stateful repos and pulls in `resources.json`, templated stubs `gh-*.json` (users, git blobs/trees/commits/refs, commits, branch protection, GraphQL fallback). Existing files are never overwritten, so edit them freely. Point the client at `http://<mock>/api/v3` (REST), `/api/graphql` and `/<owner>/<repo>.git` (git). Endpoints none of these cover are a miss (with hints): add a stub. `-preset-spec` also downloads the GHES OpenAPI spec so every endpoint answers with the documented shape, at the cost of a 12 MB download and about 650 MB of RAM.
 
 ## Stateful resources
 

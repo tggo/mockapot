@@ -3,7 +3,7 @@
 Local mock server for running a service in isolation. One Go binary; each request is answered by the first source that can:
 
 1. **Stub**: WireMock-format files in `mocks/mappings/*.json` (+ `mocks/__files/`). Hand-written, recorded or LLM-made.
-1. **Presets**: `-preset github` writes stateful repos/PRs, templated git-data stubs and the GHES OpenAPI spec into the mocks dir (never overwriting). Notes and measurements: `docs/github-preset.md`.
+1. **Presets**: `-preset github` writes stateful repos/PRs and templated git-data stubs into the mocks dir (never overwriting); `-preset-spec` adds the GHES OpenAPI spec for all other endpoints (12 MB, ~650 MB RAM). Notes and measurements: `docs/github-preset.md`.
 1. **Miss hints**: a 404 lists the 3 nearest stubs and why each did not match (method, path, header, query, body), in the response, the journal and the dashboard.
 1. **State**: rules in `mocks/resources.json` make collections stateful (POST creates, GET returns, 404 before, conflict on repeat, list, PATCH, DELETE). Admin: `GET|POST|DELETE /__admin/resources`.
 1. **Git**: `git push` to `/<owner>/<repo>.git` works out of the box (pack accepted and discarded). `-git-store` keeps pushes in bare repos under `mocks/git/` (needs `git`), so they can be cloned or inspected with `git log`.
