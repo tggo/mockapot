@@ -50,6 +50,13 @@ type Rule struct {
 	coll, item *pattern
 }
 
+// entry remembers where an item was created, so a list of /orgs/a/projects
+// does not depend on the item path repeating {org}.
+type entry struct {
+	Key  string `json:"key"`  // item path
+	Coll string `json:"coll"` // collection path it belongs to
+}
+
 type File struct {
 	Persist   bool    `json:"persist,omitempty"`
 	Resources []*Rule `json:"resources"`
@@ -61,8 +68,8 @@ type Store struct {
 	dir   string
 	file  File
 	items map[string]map[string]map[string]any
-	order map[string][]string // creation order per rule, for listing
-	seqs  map[string]int      // creates per collection path ({seq})
+	order map[string][]entry // creation order per rule, for listing
+	seqs  map[string]int     // creates per collection path ({seq})
 }
 
 func (s *Store) rulesPath() string { return filepath.Join(s.dir, "resources.json") }
@@ -95,7 +102,7 @@ func (s *Store) Reload() error {
 	}
 	s.file = f
 	if s.items == nil {
-		s.items, s.order, s.seqs = map[string]map[string]map[string]any{}, map[string][]string{}, map[string]int{}
+		s.items, s.order, s.seqs = map[string]map[string]map[string]any{}, map[string][]entry{}, map[string]int{}
 		if f.Persist {
 			s.loadState()
 		}
@@ -160,7 +167,7 @@ func (s *Store) Add(r *Rule) error {
 func (s *Store) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.items, s.order, s.seqs = map[string]map[string]map[string]any{}, map[string][]string{}, map[string]int{}
+	s.items, s.order, s.seqs = map[string]map[string]map[string]any{}, map[string][]entry{}, map[string]int{}
 	os.Remove(s.statePath())
 }
 
@@ -181,7 +188,7 @@ func (s *Store) Snapshot() Snapshot {
 	for name, m := range s.items {
 		out.Items[name] = map[string]any{}
 		for k, v := range m {
-			out.Items[name][k] = v
+			out.Items[name][k] = clone(v)
 		}
 	}
 	return out
@@ -196,9 +203,17 @@ type Result struct {
 }
 
 // Handle answers r if a rule covers its path; ok=false otherwise.
-func (s *Store) Handle(r *http.Request, body []byte) (res Result, ok bool) {
+// The returned Body is a copy: the caller serialises it after the lock is
+// released, while another request may be patching the stored item.
+func (s *Store) Handle(r *http.Request, body []byte) (Result, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	res, ok := s.handle(r, body)
+	res.Body = clone(res.Body)
+	return res, ok
+}
+
+func (s *Store) handle(r *http.Request, body []byte) (res Result, ok bool) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	for _, rule := range s.file.Resources {
 		if vars, hit := rule.item.match(path); hit {
@@ -255,7 +270,7 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 		obj[k] = v
 	}
 	s.items[rule.Name][key] = obj
-	s.order[rule.Name] = append(s.order[rule.Name], key)
+	s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 	s.save()
 	return Result{Status: http.StatusCreated, Rule: rule.Name, Body: obj, Note: "created " + key}
 }
@@ -263,13 +278,8 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 func (s *Store) list(rule *Rule, collPath string) Result {
 	out := []any{}
 	// Items whose collection is this path: refill the collection template from each item's vars.
-	for _, key := range s.order[rule.Name] {
-		obj, ok := s.items[rule.Name][key]
-		if !ok {
-			continue
-		}
-		vars, _ := rule.item.match(key)
-		if rule.coll.fill(vars) == collPath {
+	for _, e := range s.order[rule.Name] {
+		if obj, ok := s.items[rule.Name][e.Key]; ok && e.Coll == collPath {
 			out = append(out, obj)
 		}
 	}
@@ -286,6 +296,13 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 		return Result{Status: 200, Rule: rule.Name, Body: obj, Note: "get " + key}
 	case http.MethodDelete:
 		delete(s.items[rule.Name], key)
+		kept := s.order[rule.Name][:0]
+		for _, e := range s.order[rule.Name] {
+			if e.Key != key {
+				kept = append(kept, e)
+			}
+		}
+		s.order[rule.Name] = kept
 		s.save()
 		return Result{Status: http.StatusNoContent, Rule: rule.Name, Note: "deleted " + key}
 	case http.MethodPatch, http.MethodPut:
@@ -301,7 +318,7 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 			coll := rule.coll.fill(vars)
 			s.seqs[coll]++
 			obj, status = s.defaults(rule, vars, s.seqs[coll]), http.StatusCreated
-			s.order[rule.Name] = append(s.order[rule.Name], key)
+			s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 		}
 		for k, v := range in {
 			obj[k] = v
@@ -364,7 +381,7 @@ func errBody(msg string) map[string]string { return map[string]string{"message":
 type state struct {
 	Seqs  map[string]int                       `json:"seqs"`
 	Items map[string]map[string]map[string]any `json:"items"`
-	Order map[string][]string                  `json:"order"`
+	Order map[string][]entry                   `json:"order"`
 }
 
 func (s *Store) save() {
@@ -387,7 +404,7 @@ func (s *Store) loadState() {
 			s.seqs = map[string]int{}
 		}
 		if s.order == nil {
-			s.order = map[string][]string{}
+			s.order = map[string][]entry{}
 		}
 	}
 }
@@ -458,4 +475,23 @@ func (s *Store) Names() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// clone deep-copies a decoded JSON value (maps, slices, scalars).
+func clone(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(t))
+		for k, c := range t {
+			m[k] = clone(c)
+		}
+		return m
+	case []any:
+		a := make([]any, len(t))
+		for i, c := range t {
+			a[i] = clone(c)
+		}
+		return a
+	}
+	return v
 }

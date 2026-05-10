@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -130,5 +131,58 @@ func TestResourcePersist(t *testing.T) {
 	}
 	if w := do(s, "POST", "/api/v3/orgs/o/repos", `{"name":"next"}`); jsonOf(t, w.Body.Bytes())["id"] != 2.0 {
 		t.Fatalf("seq not persisted: %s", w.Body.String())
+	}
+}
+
+// Reviewer's blocker: GET serialised the live item map outside the lock while
+// a PATCH wrote to it. Run with -race.
+func TestResourceConcurrentGetPatch(t *testing.T) {
+	s := withResources(t)
+	do(s, "POST", "/api/v3/orgs/o/repos", `{"name":"r"}`)
+	done := make(chan bool)
+	for g := 0; g < 4; g++ {
+		go func(g int) {
+			for i := 0; i < 200; i++ {
+				if g%2 == 0 {
+					do(s, "GET", "/api/v3/repos/o/r", "")
+				} else {
+					do(s, "PATCH", "/api/v3/repos/o/r", fmt.Sprintf(`{"k%d":%d}`, i%7, i))
+				}
+				do(s, "GET", "/__admin/resources", "")
+			}
+			done <- true
+		}(g)
+	}
+	for g := 0; g < 4; g++ {
+		<-done
+	}
+}
+
+// Reviewer: DELETE left the key in the creation order, so a re-create listed twice.
+func TestResourceDeleteRecreateListsOnce(t *testing.T) {
+	s := withResources(t)
+	do(s, "POST", "/api/v3/orgs/o/repos", `{"name":"r"}`)
+	do(s, "DELETE", "/api/v3/repos/o/r", "")
+	do(s, "POST", "/api/v3/orgs/o/repos", `{"name":"r"}`)
+	var list []map[string]any
+	must(t, json.Unmarshal(do(s, "GET", "/api/v3/orgs/o/repos", "").Body.Bytes(), &list))
+	if len(list) != 1 {
+		t.Fatalf("listed %d times", len(list))
+	}
+}
+
+// Reviewer: a collection var that the item path does not repeat
+// (/orgs/{org}/projects -> /projects/{seq}) made the list always empty.
+func TestResourceListWhenItemDropsCollectionVars(t *testing.T) {
+	s := withResources(t)
+	if w := do(s, "POST", "/__admin/resources", `{"name":"projects","collection":"/orgs/{org}/projects","item":"/projects/{seq}"}`); w.Code != 201 {
+		t.Fatalf("rule: %s", w.Body.String())
+	}
+	do(s, "POST", "/orgs/a/projects", `{"title":"one"}`)
+	do(s, "POST", "/orgs/b/projects", `{"title":"two"}`)
+	var list []map[string]any
+	must(t, json.Unmarshal(do(s, "GET", "/orgs/a/projects", "").Body.Bytes(), &list))
+	if len(list) != 1 || list[0]["title"] != "one" {
+		t.Fatalf("list: %v", list)
 	}
 }

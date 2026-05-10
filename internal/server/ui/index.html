@@ -610,7 +610,8 @@ async function select(id, keepScroll) {
       const bPin = el("button", { class: "b b-pri", text: "pin as stub", title: "freeze this exact response into a stub file" });
       bPin.onclick = () => pin(e); acts.append(bPin);
     }
-    if (e.mapping) {
+    // mapping is a stub file for stub/llm/rec; for state it is a resource rule name (no file to show).
+    if (e.mapping && e.source !== "state") {
       const bStub = el("button", { class: "b", text: "show stub ›" });
       bStub.onclick = () => { showView("stubs", e.mapping); };
       acts.append(bStub);
@@ -618,7 +619,7 @@ async function select(id, keepScroll) {
     const kv = el("dl", { class: "kv tn" });
     const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; const dd = el("dd", { class: cls || "" }); typeof v === "string" || typeof v === "number" ? dd.textContent = v : dd.append(v); kv.append(el("dt", { text: k }), dd); };
     add("source", el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }));
-    add("stub file", e.mapping);
+    add(e.source === "state" ? "rule" : "stub file", e.mapping);
     add("detail", e.detail, e.source === "error" || /failed/.test(e.detail || "") ? "err" : "");
     add("status", e.status);
     add("total", e.durationMs.toFixed(1) + " ms");
