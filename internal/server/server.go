@@ -15,6 +15,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"github.com/tggo/mockapot/internal/gitrepo"
 	"github.com/tggo/mockapot/internal/resource"
 	"io"
@@ -38,8 +40,10 @@ type Server struct {
 	LLM     *llm.Client // nil = not configured (no key)
 	Target  *url.URL    // non-nil = record mode
 	Journal *journal.Journal
-	Res     *resource.Store  // stateful collections; nil = none
-	Git     *gitrepo.Handler // git smart-HTTP; nil = git paths fall through like any other
+	Res     *resource.Store // stateful collections; nil = none
+	Git     *gitrepo.Handler
+	// MaxRequestBody caps a request body (0 = DefaultMaxRequestBody).
+	MaxRequestBody int64 // git smart-HTTP; nil = git paths fall through like any other
 
 	cfgMu   sync.RWMutex
 	llmOn   bool
@@ -78,14 +82,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
-	// Read the whole body: it is forwarded as is (record mode) and a git pack
-	// easily passes 1 MB. Only the journal copy is cut to MaxBody.
-	body, _ := io.ReadAll(r.Body)
-	r.Body = io.NopCloser(bytes.NewReader(body))
+	// Read the whole body, up to MaxRequestBody: it is forwarded as is
+	// (record mode) and a git pack easily passes 1 MB. Only the journal copy
+	// is cut to journal.MaxBody. A body over the limit is a 413 and a broken
+	// upload a 400: never answer from half a request.
 	rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 	out := &outcome{}
-
-	s.answer(rec, r, body, out)
+	body, err := io.ReadAll(http.MaxBytesReader(rec, r.Body, s.maxRequestBody()))
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		out.source, out.detail = "error", fmt.Sprintf("request body over %d bytes (-max-body)", tooBig.Limit)
+		writeJSON(rec, http.StatusRequestEntityTooLarge, map[string]string{"mockapot": out.detail})
+	case err != nil:
+		out.source, out.detail = "error", "reading request body: "+err.Error()
+		writeJSON(rec, http.StatusBadRequest, map[string]string{"mockapot": out.detail})
+	default:
+		s.answer(rec, r, body, out)
+	}
 
 	e := &journal.Entry{
 		Time: start, Method: r.Method, URI: r.URL.RequestURI(), Host: r.Host, Remote: r.RemoteAddr,
@@ -317,6 +332,16 @@ func (r *recorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// DefaultMaxRequestBody is large enough for a git push of a small repo.
+const DefaultMaxRequestBody = 64 << 20
+
+func (s *Server) maxRequestBody() int64 {
+	if s.MaxRequestBody > 0 {
+		return s.MaxRequestBody
+	}
+	return DefaultMaxRequestBody
 }
 
 // sameBody pins a saved stub to the request body, so different POSTs to one

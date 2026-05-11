@@ -75,6 +75,7 @@ Admin calls, `/__ui/` and this guide are not journaled.
 - Stubs saved by `rec` and `llm` are pinned to the request body (`equalToJson` for JSON, `equalTo` for text), so different POSTs to one URL get different saved answers.
 - Response templating, only with `"transformers": ["response-template"]` in the response: `{{request.method}}`, `{{request.url}}`, `{{request.path}}`, `{{request.path.N}}` (0-based segment; `.[N]` and `request.pathSegments.[N]` also work), `{{request.query.x}}`, `{{request.headers.X-Y}}`, `{{request.host}}`, `{{request.body}}`, `{{jsonPath request.body '$.name'}}`, `{{sha1 request.body}}`, `{{sha1 (jsonPath request.body '$.content')}}`, `{{uuid}}`, `{{now}}`. Works in `body`, `jsonBody` strings (values are JSON-escaped) and headers. An unknown expression is left as is.
 - `priority`: lower wins (default 5). Not supported: scenarios/state, faults, delays.
+- Request bodies over 64 MB (`-max-body`) get 413; an upload that breaks off gets 400, never an answer built from half a body.
 
 ## Presets
 

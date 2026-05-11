@@ -35,6 +35,7 @@ func main() {
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
 	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
 	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~650 MB RAM; answers endpoints no rule or stub covers)")
+	maxBody := flag.Int64("max-body", server.DefaultMaxRequestBody>>20, "largest request body in MB; bigger ones get 413")
 	flag.Parse()
 	loadDotEnv(".env")
 
@@ -81,6 +82,7 @@ func main() {
 	if srv.Res, err = resource.Open(*dir); err != nil {
 		log.Fatal(err)
 	}
+	srv.MaxRequestBody = *maxBody << 20
 	srv.Git = &gitrepo.Handler{}
 	if *gitStore {
 		srv.Git.Root, _ = filepath.Abs(filepath.Join(*dir, "git"))

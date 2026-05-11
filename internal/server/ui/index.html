@@ -69,6 +69,7 @@ button,input,textarea{font:inherit;color:inherit}
 .in:focus{outline:2px solid var(--acc);outline-offset:-1px}
 textarea.in{height:auto;padding:6px 8px;resize:vertical;width:100%;min-height:150px;line-height:1.5}
 .b{height:24px;padding:0 9px;background:transparent;border:1px solid var(--ui);cursor:pointer;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.b:disabled{opacity:.45;cursor:not-allowed}
 .b:hover{border-color:var(--acc)}
 .b:active{transform:translateY(1px)}
 .b-pri{background:var(--ink);color:var(--paper);border-color:var(--ink)}
@@ -608,6 +609,10 @@ async function select(id, keepScroll) {
     acts.append(bCurl);
     if (!["stub", "llm", "rec", "git", "state"].includes(e.source) && e.status) {
       const bPin = el("button", { class: "b b-pri", text: "pin as stub", title: "freeze this exact response into a stub file" });
+      if (e.respSize > 65536) {
+        // The journal keeps only the first 64 KB: a pinned stub would be cut JSON or half a file.
+        bPin.disabled = true; bPin.title = "response over 64 KB is stored truncated; pinning it would save a broken stub";
+      }
       bPin.onclick = () => pin(e); acts.append(bPin);
     }
     // mapping is a stub file for stub/llm/rec; for state it is a resource rule name (no file to show).

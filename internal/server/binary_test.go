@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tggo/mockapot/internal/journal"
@@ -94,5 +97,39 @@ func TestIsText(t *testing.T) {
 		if got := journal.IsText([]byte(c.in)); got != c.want {
 			t.Errorf("IsText(%q) = %v, want %v", c.in, got, c.want)
 		}
+	}
+}
+
+func TestRequestBodyLimit(t *testing.T) {
+	s := setup(t)
+	s.MaxRequestBody = 1000
+	w := do(s, "POST", "/users/1", strings.Repeat("x", 1001))
+	if w.Code != 413 {
+		t.Fatalf("over limit: %d %s", w.Code, w.Body.String())
+	}
+	if e := s.Journal.List("", 1)[0]; e.Source != "error" || !strings.Contains(e.Detail, "-max-body") {
+		t.Fatalf("journal: %+v", e)
+	}
+	if w := do(s, "POST", "/nothing", strings.Repeat("x", 1000)); w.Code != 404 {
+		t.Fatalf("at the limit must pass: %d", w.Code)
+	}
+}
+
+type brokenBody struct{ n int }
+
+func (b *brokenBody) Read(p []byte) (int, error) {
+	if b.n > 0 {
+		b.n = 0
+		return copy(p, "partial"), nil
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestBrokenUploadIsNotAnswered(t *testing.T) {
+	s := setup(t)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("GET", "/users/1", &brokenBody{n: 1}))
+	if w.Code != 400 || strings.Contains(w.Body.String(), "stub user") {
+		t.Fatalf("broken upload answered as valid: %d %s", w.Code, w.Body.String())
 	}
 }
