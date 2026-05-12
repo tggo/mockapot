@@ -78,7 +78,7 @@ Supported matchers: `method` (or `ANY`), `url` (path+query exact), `urlPath`, `u
 ## Gotchas
 
 - LLM stubs match the **exact URL incl. query**; another query value = new LLM call + new file. Widen by editing the file to `urlPath` / `urlPathPattern`.
-- POST stubs don't match on body: one stub per method+URL.
+- Body matching only with `bodyPatterns` (see `$B/llm.md`); rec/llm stubs pin the body automatically. Unknown keys in a body pattern are rejected.
 - LLM 5xx answers are not saved; other statuses are. The prompt is biased to success — a 4xx stub means the request was genuinely broken.
 - LLM calls are serialized (one at a time, ~2–12 s each); first run of a chatty service is slow, then everything is from stubs.
 - macOS: the binary reaches cerber via public DNS fallback when Local Network permission blocks the LAN address — no action needed.

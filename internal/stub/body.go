@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
-	"strings"
 
 	"github.com/tggo/mockapot/internal/jsonpath"
 )
@@ -40,8 +39,12 @@ type jsonPathMatch struct {
 
 func (p BodyPattern) ok(body []byte) bool {
 	switch {
-	case p.EqualTo != nil || p.Contains != nil || p.Matches != nil:
-		return Matcher{EqualTo: p.EqualTo, Contains: p.Contains, Matches: p.Matches}.ok(string(body))
+	case p.Matches != nil:
+		// (?s): "." also matches newlines, as in WireMock; bodies are multi-line.
+		re, err := regexp.Compile("(?s)^(?:" + *p.Matches + ")$")
+		return err == nil && re.Match(body)
+	case p.EqualTo != nil || p.Contains != nil:
+		return Matcher{EqualTo: p.EqualTo, Contains: p.Contains}.ok(string(body))
 	case len(p.EqualToJSON) > 0:
 		want, err := expectedJSON(p.EqualToJSON)
 		got, ok := jsonpath.Decode(body)
@@ -71,8 +74,42 @@ func (p BodyPattern) ok(body []byte) bool {
 	return true
 }
 
-// check reports a pattern that can never work (bad regex, bad JSON path).
+// patternKeys are the exact (case-sensitive) keys a body pattern may have.
+var patternKeys = map[string]bool{
+	"equalTo": true, "contains": true, "matches": true, "equalToJson": true,
+	"ignoreExtraElements": true, "ignoreArrayOrder": true, "matchesJsonPath": true, "graphqlOperation": true,
+}
+
+// UnmarshalJSON rejects unknown keys (a typo such as "equalsToJson", or a
+// WireMock matcher mockapot lacks such as "absent"): an unread key would
+// leave an empty pattern that matches every body.
+func (p *BodyPattern) UnmarshalJSON(b []byte) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	for k := range keys {
+		if !patternKeys[k] {
+			return fmt.Errorf("bodyPatterns: unknown key %q (supported: equalTo, contains, matches, equalToJson, matchesJsonPath, graphqlOperation)", k)
+		}
+	}
+	type plain BodyPattern
+	return json.Unmarshal(b, (*plain)(p))
+}
+
+// check reports a pattern that can never work (bad regex, bad JSON path) or
+// that is not exactly one kind.
 func (p BodyPattern) check() error {
+	kinds := 0
+	for _, set := range []bool{p.EqualTo != nil, p.Contains != nil, p.Matches != nil,
+		len(p.EqualToJSON) > 0, len(p.MatchesJSONPath) > 0, p.GraphqlOperation != nil} {
+		if set {
+			kinds++
+		}
+	}
+	if kinds != 1 {
+		return fmt.Errorf("bodyPatterns: each pattern needs exactly one matcher, got %d", kinds)
+	}
 	if p.Matches != nil {
 		if _, err := regexp.Compile(*p.Matches); err != nil {
 			return fmt.Errorf("bodyPatterns matches: %w", err)
@@ -175,7 +212,12 @@ func jsonEqual(want, got any, extra, anyOrder bool) bool {
 	return reflect.DeepEqual(want, got)
 }
 
-var gqlName = regexp.MustCompile(`^\s*(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)`)
+// gqlName finds the first named operation. Comments are stripped first, and
+// it is not anchored, so a leading fragment definition does not hide it.
+var (
+	gqlName    = regexp.MustCompile(`\b(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)`)
+	gqlComment = regexp.MustCompile(`#[^\n]*`)
+)
 
 // graphqlOperation returns operationName, or the name of the first operation
 // in "query": clients such as octokit send only the query text.
@@ -190,7 +232,7 @@ func graphqlOperation(body []byte) string {
 	if b.OperationName != "" {
 		return b.OperationName
 	}
-	q := strings.TrimSpace(b.Query)
+	q := gqlComment.ReplaceAllString(b.Query, "")
 	if m := gqlName.FindStringSubmatch(q); m != nil {
 		return m[1]
 	}

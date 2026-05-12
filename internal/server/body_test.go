@@ -159,3 +159,34 @@ func mustURL(t *testing.T, s string) *url.URL {
 	must(t, err)
 	return u
 }
+
+// Review of MOCKAPOT-7: three traps in body matching.
+func TestBodyPatternReviewTraps(t *testing.T) {
+	s := setup(t)
+	// 1. matches must see across newlines (WireMock uses DOTALL).
+	addStub(t, s, `{"request":{"method":"POST","urlPath":"/m","bodyPatterns":[{"matches":".*GetRepo.*"}]},"response":{"body":"dotall"}}`)
+	if got := do(s, "POST", "/m", "{\n  \"query\": \"query GetRepo {\\n x }\"\n}").Body.String(); got != "dotall" {
+		t.Errorf("multiline matches: %q", got)
+	}
+	// 2. graphqlOperation after a comment or a fragment.
+	addStub(t, s, `{"request":{"method":"POST","urlPath":"/g","bodyPatterns":[{"graphqlOperation":"GetRepo"}]},"response":{"body":"gql"}}`)
+	for _, q := range []string{
+		`{"query":"# fetch the repo\nquery GetRepo { x }"}`,
+		`{"query":"fragment F on Repository { name }\nquery GetRepo { ...F }"}`,
+	} {
+		if got := do(s, "POST", "/g", q).Body.String(); got != "gql" {
+			t.Errorf("graphqlOperation for %s: %q", q, got)
+		}
+	}
+	// 3. A typo or an empty pattern must be rejected, not match everything.
+	for _, bad := range []string{
+		`{"request":{"method":"POST","bodyPatterns":[{"equalsToJson":{"a":1}}]},"response":{}}`,
+		`{"request":{"method":"POST","bodyPatterns":[{}]},"response":{}}`,
+		`{"request":{"method":"POST","bodyPatterns":[{"absent":true}]},"response":{}}`,
+		`{"request":{"method":"POST","bodyPatterns":[{"contains":"a","matches":"b"}]},"response":{}}`,
+	} {
+		if w := do(s, "POST", "/__admin/mappings", bad); w.Code != 400 {
+			t.Errorf("accepted %s: %d", bad, w.Code)
+		}
+	}
+}

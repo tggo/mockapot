@@ -143,7 +143,7 @@ curl -s -X POST $B/__admin/mappings -d '{"request":{"method":"GET","urlPath":"/v
 - Read `GET /__admin/status` first. Don't assume the LLM is on or that specs are loaded.
 - Prefer a stub over the LLM when you know the answer: stubs are free, instant and reviewable.
 - Each LLM call costs money and takes 2–12 s. LLM stubs match the **exact URL including query**, so any other query value means a new call. Widen them to `urlPath` / `urlPathPattern` when the query doesn't matter.
-- POST stubs don't match on the body: one answer per method+URL.
+- A stub matches the body only when it has `bodyPatterns`; without them one stub answers every body for its method+URL. Stubs saved by `rec` and `llm` pin the body automatically. A bodyPatterns entry with an unknown key, or with zero or two matchers, is rejected (400 on POST, startup error for a file).
 - Don't delete stub files you didn't create without saying so. Hand-written ones carry intent.
 - The journal stores headers as sent, including `Authorization`. Don't copy tokens out of it.
 - gRPC is not supported (e.g. `cloud.google.com/go` Pub/Sub, Firestore). Use the official emulators for those.
