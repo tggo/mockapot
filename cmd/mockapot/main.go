@@ -36,6 +36,7 @@ func main() {
 	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
 	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~650 MB RAM; answers endpoints no rule or stub covers)")
 	maxBody := flag.Int64("max-body", server.DefaultMaxRequestBody>>20, "largest request body in MB; bigger ones get 413")
+	logSecrets := flag.Bool("log-secrets", false, "keep Authorization, Cookie and API-key header values in the journal (default: redacted)")
 	flag.Parse()
 	loadDotEnv(".env")
 
@@ -83,6 +84,7 @@ func main() {
 		log.Fatal(err)
 	}
 	srv.MaxRequestBody = *maxBody << 20
+	srv.LogSecrets = *logSecrets
 	srv.Git = &gitrepo.Handler{}
 	if *gitStore {
 		srv.Git.Root, _ = filepath.Abs(filepath.Join(*dir, "git"))

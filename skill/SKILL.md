@@ -43,14 +43,17 @@ Point the service at it: base URLs → `http://localhost:8080`. Google Go client
 | Call | What |
 |---|---|
 | `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
-| `GET "$B/__admin/requests?source=miss&limit=50"` | journal, newest first; source ∈ stub, spec, llm, rec, miss, error |
+| `GET "$B/__admin/requests?source=miss&limit=50"` | journal, newest first; source ∈ stub, state, git, spec, llm, rec, miss, error. A miss has `hints`: nearest stubs and why each did not match |
 | `GET $B/__admin/requests/{id}` | one entry: req/resp headers + bodies (≤64 KB), `mapping`, `detail`, `durationMs`, `llmMs` |
 | `DELETE $B/__admin/requests` | clear in-memory journal + counters |
 | `GET $B/__admin/events` | live SSE stream of entries (`curl -N`) |
 | `GET $B/__admin/mappings` | `[{file, mapping}]` in match order |
 | `POST $B/__admin/mappings` (WireMock JSON) | add stub → `{"file": "api-….json"}` |
 | `DELETE $B/__admin/mappings/{file}` | delete a stub file |
-| `POST $B/__admin/reload` | re-read `mappings/` after editing files by hand |
+| `POST $B/__admin/reload` | re-read `mappings/` and `resources.json` after editing files by hand |
+| `GET $B/__admin/resources` | resource rules + every item created so far |
+| `POST $B/__admin/resources` | add or replace (by name) a resource rule |
+| `DELETE $B/__admin/resources` | forget created items (rules stay) |
 | `PUT $B/__admin/config` `{"llm":true,"hint":"…"}` | toggle LLM / change hint at runtime (409 if no key) |
 
 Admin and `/__ui` calls are not journaled.

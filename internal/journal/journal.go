@@ -6,6 +6,7 @@ package journal
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -183,3 +184,14 @@ func IsText(b []byte) bool {
 	}
 	return true
 }
+
+// secretHeaders hold credentials. The journal, requests.jsonl, the dashboard
+// and agents reading /__admin/requests see them redacted unless mockapot runs
+// with -log-secrets.
+var secretHeaders = map[string]bool{
+	"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "Set-Cookie": true,
+	"X-Api-Key": true, "X-Auth-Token": true, "X-Goog-Api-Key": true, "Private-Token": true,
+}
+
+// SecretHeader reports whether the header named k carries a credential.
+func SecretHeader(k string) bool { return secretHeaders[http.CanonicalHeaderKey(k)] }

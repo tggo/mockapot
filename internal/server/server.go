@@ -43,7 +43,9 @@ type Server struct {
 	Res     *resource.Store // stateful collections; nil = none
 	Git     *gitrepo.Handler
 	// MaxRequestBody caps a request body (0 = DefaultMaxRequestBody).
-	MaxRequestBody int64 // git smart-HTTP; nil = git paths fall through like any other
+	MaxRequestBody int64
+	// LogSecrets keeps Authorization, Cookie and API-key headers in the journal as sent.
+	LogSecrets bool // git smart-HTTP; nil = git paths fall through like any other
 
 	cfgMu   sync.RWMutex
 	llmOn   bool
@@ -74,9 +76,14 @@ type outcome struct {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") ||
 		r.URL.Path == "/llm.md" || r.URL.Path == "/llms.md" {
+		if crossSite(r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request to the admin API refused"})
+			return
+		}
 		s.admin.ServeHTTP(w, r)
 		return
 	}
+	w.Header().Set("Content-Security-Policy", sandbox)
 	if r.URL.Path == "/favicon.ico" { // browsers ask for it; never worth an LLM call
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -104,9 +111,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	e := &journal.Entry{
 		Time: start, Method: r.Method, URI: r.URL.RequestURI(), Host: r.Host, Remote: r.RemoteAddr,
-		ReqHeaders: r.Header, ReqSize: len(body),
+		ReqHeaders: redact(r.Header, s.LogSecrets), ReqSize: len(body),
 		Source: out.source, Mapping: out.mapping, Detail: out.detail,
-		Status: rec.status, RespHeaders: w.Header(), RespSize: rec.n,
+		Status: rec.status, RespHeaders: redact(w.Header(), s.LogSecrets), RespSize: rec.n,
 		Truncated:  len(body) > journal.MaxBody || rec.n > journal.MaxBody,
 		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS, Hints: out.hints,
 	}

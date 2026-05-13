@@ -19,7 +19,7 @@ make build
 bin/mockapot -dir mocks                                         # stubs + specs
 bin/mockapot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM fallback
 bin/mockapot -dir mocks -record https://api.github.com          # proxy real API, save stubs
-curl localhost:8080/__admin/reload                              # re-read mappings after editing
+curl -X POST localhost:8080/__admin/reload                              # re-read mappings after editing
 ```
 
 `-llm` needs `CERBER_URL` and `CERBER_API_KEY` (env or a gitignored `.env`). Model: `-model claude-haiku-5-5`.

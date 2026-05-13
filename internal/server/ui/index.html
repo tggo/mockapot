@@ -575,12 +575,15 @@ function hexdump(b) {
   }
   return out.join("\n");
 }
+// sq quotes one shell argument: everything from the request (URI, headers,
+// body) is untrusted, so each goes inside '...' with embedded ' escaped.
+const sq = (v) => "'" + String(v).replaceAll("'", "'\\''") + "'";
 function curl(e) {
   const skip = new Set(["Accept-Encoding", "Content-Length", "Connection", "User-Agent"]);
-  let c = `curl -X ${e.method} '${location.origin}${e.uri}'`;
-  for (const [k, v] of Object.entries(e.reqHeaders || {})) if (!skip.has(k)) c += ` \\\n  -H '${k}: ${v.join(", ")}'`;
-  if (e.reqBody && e.reqBodyEnc === "base64") c = `printf '%s' '${e.reqBody}' | base64 -d | ` + c + ` \\\n  --data-binary @-`;
-  else if (e.reqBody) c += ` \\\n  --data '${e.reqBody.replaceAll("'", "'\\''")}'`;
+  let c = `curl -X ${sq(e.method)} ${sq(location.origin + e.uri)}`;
+  for (const [k, v] of Object.entries(e.reqHeaders || {})) if (!skip.has(k)) c += ` \\\n  -H ${sq(k + ": " + v.join(", "))}`;
+  if (e.reqBody && e.reqBodyEnc === "base64") c = `printf '%s' ${sq(e.reqBody)} | base64 -d | ` + c + ` \\\n  --data-binary @-`;
+  else if (e.reqBody) c += ` \\\n  --data ${sq(e.reqBody)}`;
   return c;
 }
 function bytesLabel(n) { return n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB"; }

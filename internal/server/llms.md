@@ -25,7 +25,9 @@ The first source that can answer wins:
 7. **spec**: data generated from the schema (LLM off)
 8. **miss**: 404 `{"mockapot": "...", "request": "...", "nearest": [...]}`. `nearest` (also in the journal entry as `hints`) lists up to 3 stubs that almost matched, closest first: `{"stub","method","path","distance","why":["path: want /api/v3/graphql, got /api/graphql", "header Authorization: missing", ...]}`. Read `why` before writing a new stub: often the fix is one character in an existing one.
 
-Every request goes to a journal: method, URI, request and response headers and bodies (≤64 KB), source, stub file, status, timings, LLM time, errors.
+Every request goes to a journal: method, URI, request and response headers and bodies (≤64 KB), source, stub file, status, timings, LLM time, errors. Credential headers (`Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, ...) are stored as `Bearer [redacted]` / `[redacted]` unless mockapot runs with `-log-secrets`; stubs still match on the real values.
+
+The admin API refuses browser requests from other sites (403 on a cross-site `Origin` or `Sec-Fetch-Site`); curl and agents are not affected. Mocked responses carry `Content-Security-Policy: sandbox`, so HTML a stub serves cannot call the admin API.
 
 ## Admin API
 

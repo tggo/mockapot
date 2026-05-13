@@ -68,6 +68,8 @@ func reasons(q Request, r *http.Request, body []byte) ([]string, int) {
 		if v := r.Header.Get(k); !m.ok(v) {
 			if v == "" {
 				why = append(why, "header "+k+": missing")
+			} else if journal.SecretHeader(k) {
+				why = append(why, "header "+k+": value does not match (credential, not shown)")
 			} else {
 				why = append(why, "header "+k+": "+m.describe()+", got "+clipStr(v))
 			}
