@@ -61,6 +61,10 @@ type Response struct {
 	Base64Body   string            `json:"base64Body,omitempty"`   // binary body, standard base64
 	BodyFileName string            `json:"bodyFileName,omitempty"` // file under __files, sent byte for byte
 	Transformers []string          `json:"transformers,omitempty"` // ["response-template"] turns on {{...}}
+
+	FixedDelayMilliseconds int    `json:"fixedDelayMilliseconds,omitempty"`
+	DelayDistribution      *Delay `json:"delayDistribution,omitempty"`
+	Fault                  string `json:"fault,omitempty"` // see fault.go
 }
 
 type Mapping struct {
@@ -176,6 +180,12 @@ func matches(q Request, r *http.Request, body []byte) bool {
 // Write sends the mapping's response to request r (whose body is reqBody);
 // the request feeds the {{...}} of templated mappings.
 func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m *Mapping) error {
+	if err := wait(r.Context(), m.Response.delay()); err != nil {
+		return fmt.Errorf("client gave up during the delay: %w", err)
+	}
+	if m.Response.Fault != "" {
+		return fault(w, m.Response.Fault)
+	}
 	t := &tctx{r: r, body: reqBody}
 	esc, plain := jsonEscape, noEscape
 	if !m.templated() {
@@ -295,6 +305,9 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 		if err := p.check(); err != nil {
 			return "", err
 		}
+	}
+	if err := m.Response.checkTiming(); err != nil {
+		return "", err
 	}
 	if _, err := base64.StdEncoding.DecodeString(m.Response.Base64Body); err != nil {
 		return "", fmt.Errorf("response.base64Body: %w", err)
