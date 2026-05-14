@@ -12,6 +12,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
@@ -21,6 +22,7 @@ import (
 	"github.com/tggo/mockapot/internal/resource"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -126,7 +128,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
 	if m := s.Stubs.Find(r, body); m != nil {
 		out.source, out.mapping = "stub", baseName(m.File())
-		if err := s.Stubs.Write(w, r, body, m); err != nil {
+		if err := s.Stubs.Write(w, r, body, m); err != nil && (errors.Is(err, stub.ErrFault) || r.Context().Err() != nil) {
+			out.detail = err.Error() // a fault or a client that left: nothing more to send
+			if rec, ok := w.(*recorder); ok {
+				rec.status = 0
+			}
+		} else if err != nil {
 			out.source, out.detail = "error", err.Error()
 			http.Error(w, err.Error(), 500)
 		}
@@ -335,6 +342,15 @@ func (r *recorder) Write(b []byte) (int, error) {
 	}
 	return r.ResponseWriter.Write(b)
 }
+
+// Hijack lets a stub fault take over the connection.
+func (r *recorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hj, ok := r.ResponseWriter.(http.Hijacker); ok {
+		return hj.Hijack()
+	}
+	return nil, nil, fmt.Errorf("connection cannot be hijacked")
+}
+
 func (r *recorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
