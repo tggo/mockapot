@@ -96,3 +96,16 @@ func TestSecretsRedacted(t *testing.T) {
 		t.Errorf("-log-secrets must keep the value")
 	}
 }
+
+func TestDashboardOpensFromOtherSite(t *testing.T) {
+	s := setup(t)
+	for _, p := range []string{"/__ui/", "/llm.md"} {
+		req := httptest.NewRequest("GET", p, nil)
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Errorf("%s from a link: %d", p, w.Code)
+		}
+	}
+}

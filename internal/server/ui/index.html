@@ -607,7 +607,7 @@ async function select(id, keepScroll) {
 
   if (state.tab === "meta") {
     const acts = el("div", { class: "acts" });
-    const bCurl = el("button", { class: "b", text: "copy curl" });
+    const bCurl = el("button", { class: "b", text: "copy curl", title: "credential headers are copied as [redacted] unless mockapot runs with -log-secrets" });
     bCurl.onclick = () => navigator.clipboard.writeText(curl(e)).then(() => toast("curl copied"));
     acts.append(bCurl);
     if (!["stub", "llm", "rec", "git", "state"].includes(e.source) && e.status) {

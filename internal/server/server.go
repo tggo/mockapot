@@ -78,7 +78,9 @@ type outcome struct {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") ||
 		r.URL.Path == "/llm.md" || r.URL.Path == "/llms.md" {
-		if crossSite(r) {
+		// Only the API needs it: the dashboard page and llm.md are static and
+		// must open from a link on another site.
+		if strings.HasPrefix(r.URL.Path, "/__admin/") && crossSite(r) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request to the admin API refused"})
 			return
 		}
