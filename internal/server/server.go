@@ -223,7 +223,11 @@ func (s *Server) fromSpec(w http.ResponseWriter, r *http.Request, m *oas.Match, 
 		w.WriteHeader(m.Status)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	ct := m.MediaType // the spec's own type, e.g. application/vnd.github+json
+	if ct == "" {
+		ct = "application/json"
+	}
+	w.Header().Set("Content-Type", ct)
 	w.WriteHeader(m.Status)
 	w.Write(b)
 }

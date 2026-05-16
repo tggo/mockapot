@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,13 +52,13 @@ func Load(path string) (*Spec, error) {
 	if err != nil {
 		return nil, err
 	}
-	var probe map[string]any
-	if err := yaml.Unmarshal(raw, &probe); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
 	var doc *openapi3.T
-	if _, v2 := probe["swagger"]; v2 {
+	if isSwagger2(raw) {
 		// openapi2.T only has json tags, so go YAML → generic → JSON → struct.
+		var probe map[string]any
+		if err := yaml.Unmarshal(raw, &probe); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 		js, err := json.Marshal(probe)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
@@ -81,7 +83,26 @@ func Load(path string) (*Spec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: router: %w", path, err)
 	}
+	if len(raw) > 1<<20 {
+		// Parsing a big spec allocates ~100x its size in short-lived garbage
+		// (GHES 12 MB: 1.1 GB allocated, 73 MB live). Go would keep that
+		// memory mapped for good; hand it back so RSS settles near the live size.
+		runtime.GC()
+		debug.FreeOSMemory()
+	}
 	return &Spec{Name: filepath.Base(path), Doc: doc, router: r}, nil
+}
+
+// isSwagger2 reads only the top-level "swagger" key. Decoding a whole 12 MB
+// spec into a map just to look for it doubled the load-time garbage.
+func isSwagger2(raw []byte) bool {
+	var top struct {
+		Swagger string `json:"swagger" yaml:"swagger"`
+	}
+	if json.Valid(raw) {
+		return json.Unmarshal(raw, &top) == nil && top.Swagger != ""
+	}
+	return yaml.Unmarshal(raw, &top) == nil && top.Swagger != ""
 }
 
 // basePath keeps the path part of the first server URL (e.g. /api/v1).
@@ -143,25 +164,66 @@ func (s *Spec) Find(r *http.Request) (*Match, bool) {
 	if resp == nil || resp.Value == nil {
 		return m, true
 	}
-	for _, mt := range []string{"application/json", "application/problem+json", "*/*"} {
-		if c := resp.Value.Content.Get(mt); c != nil {
-			m.MediaType = "application/json"
-			if c.Schema != nil {
-				m.Schema = c.Schema.Value
-			}
-			m.Example = example(c)
-			break
+	if mt, c := jsonContent(resp.Value.Content); c != nil {
+		m.MediaType = mt
+		if c.Schema != nil {
+			m.Schema = c.Schema.Value
 		}
+		m.Example = example(c)
 	}
 	return m, true
+}
+
+// jsonContent picks the JSON body of a response: application/json first,
+// then any */*+json (vnd.github+json, hal+json, problem+json), then */*.
+// Parameters such as "; charset=utf-8" are ignored. Ties go by name, so the
+// pick is the same on every run.
+func jsonContent(content openapi3.Content) (string, *openapi3.MediaType) {
+	names := make([]string, 0, len(content))
+	for n := range content {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	best, bestRank := "", 99
+	for _, n := range names {
+		base, _, _ := strings.Cut(n, ";")
+		base = strings.ToLower(strings.TrimSpace(base))
+		rank := 99
+		switch {
+		case base == "application/json":
+			rank = 0
+		case strings.HasSuffix(base, "+json"):
+			rank = 1
+		case base == "*/*" || base == "application/*":
+			rank = 2
+		}
+		if rank < bestRank && content[n] != nil {
+			best, bestRank = n, rank
+		}
+	}
+	if best == "" {
+		return "", nil
+	}
+	mt, _, _ := strings.Cut(best, ";")
+	mt = strings.TrimSpace(mt)
+	if bestRank == 2 {
+		mt = "application/json"
+	}
+	return mt, content[best]
 }
 
 func example(c *openapi3.MediaType) any {
 	if c.Example != nil {
 		return c.Example
 	}
-	for _, e := range c.Examples {
-		if e != nil && e.Value != nil && e.Value.Value != nil {
+	// Examples is a map: take the first by name, or every run picks another.
+	names := make([]string, 0, len(c.Examples))
+	for n := range c.Examples {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if e := c.Examples[n]; e != nil && e.Value != nil && e.Value.Value != nil {
 			return e.Value.Value
 		}
 	}

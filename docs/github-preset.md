@@ -12,7 +12,7 @@ Question (MOCKAPOT-9): can the official OpenAPI description and/or the LLM mode 
 
 ## Spec only (`specs/ghes-3.23.json`, LLM off)
 
-- mockapot loads it in under 1 s; the process then holds about 650 MB RSS (kin-openapi keeps the whole resolved document).
+- mockapot loads it in under 1 s. Measured 2026-12-03: parsing allocates 1.1 GB of short-lived garbage, 73 MB stays live; after the load mockapot returns the garbage to the OS, physical footprint 682 → 161 MB (macOS RSS still shows ~630 MB until the kernel reclaims the freed pages; Linux RSS drops at once). The ~650 MB peak during the load itself comes from kin-openapi and stays.
 - Bug found and fixed: the GHES server URL has variables, `url.Parse` failed on `{protocol}`, so the `/api/v3` base path was lost and nothing matched. Variables are now filled with their defaults first.
 - Every call answered in under 1 ms with the documented shape, including `permissions` on `GET /repos/{owner}/{repo}` (the field whose absence broke Backstage).
 - But the data is the example's: `octocat/Hello-World`, `https://api.github.com/...` URLs, a fixed blob sha for every blob, PR #1347. Usable for "does the client parse it", not for a flow that reads back what it created.
@@ -34,7 +34,7 @@ Right names and plausible shapes, but 3–12 s per new request (cached afterward
 
 - `resources.json`: stateful repos (`POST /api/v3/orgs/{owner}/repos` → `/api/v3/repos/{owner}/{name}`, 404 before, 422 on repeat, `permissions` admin) and pulls (numbered per repo from 1).
 - `mappings/gh-*.json`: templated stubs for users/orgs, git blobs/trees/commits (sha = sha1 of the body), refs create/update, commits list, branch protection, a GraphQL fallback.
-- Only with `-preset-spec` (off by default since 2026-12-03): `specs/ghes-3.23.json` (pinned commit), so everything else answers with the documented shape. Off by default because in the Backstage sequence it answered one call (`contents/catalog-info.yaml`, with the example's README) for a 12 MB download and ~650 MB of RAM.
+- Only with `-preset-spec` (off by default since 2026-12-03): `specs/ghes-3.23.json` (pinned commit), so everything else answers with the documented shape. Off by default because in the Backstage sequence it answered one call (`contents/catalog-info.yaml`, with the example's README) for a 12 MB download and ~160 MB of RAM once loaded (the load itself peaks near 650 MB for about a second).
 - git push works through the built-in git handler.
 
 Measured: the Backstage "new service" sequence (user, repo 404, create, 422, get, git push via isomorphic-git, branch protection, commits, blobs, refs, PR, GraphQL, contents) runs end to end against a fresh `-preset github` dir, every call answered.
