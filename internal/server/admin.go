@@ -94,7 +94,9 @@ var uiFiles embed.FS
 //	POST   /__admin/reload                  re-read mappings/ from disk
 //	GET    /__admin/resources               stateful rules and the items created so far
 //	POST   /__admin/resources               add (or replace by name) a rule, saved to resources.json
-//	DELETE /__admin/resources               forget every created item
+//	DELETE /__admin/resources[?git=true]    forget every created item (and the pushed git repos)
+//	GET    /__admin/git                     git mode and the bare repos kept by -git-store
+//	DELETE /__admin/git                     delete those bare repos
 //	PUT    /__admin/config                  {"llm": bool, "hint": "..."}
 //	GET    /llm.md, /llms.md                guide for agents (live values filled in)
 func (s *Server) adminRoutes() http.Handler {
@@ -212,7 +214,37 @@ func (s *Server) adminRoutes() http.Handler {
 		if s.Res != nil {
 			s.Res.Reset()
 		}
-		writeJSON(w, 200, map[string]bool{"reset": true})
+		out := map[string]any{"reset": true}
+		if r.URL.Query().Get("git") == "true" && s.Git != nil { // also the pushed repos
+			n, err := s.Git.Reset()
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			out["gitRepos"] = n
+		}
+		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("GET /__admin/git", func(w http.ResponseWriter, r *http.Request) {
+		repos, mode := []string{}, "off"
+		if s.Git != nil {
+			repos, mode = s.Git.List(), "sink"
+			if s.Git.Root != "" {
+				mode = "store"
+			}
+		}
+		writeJSON(w, 200, map[string]any{"mode": mode, "repos": repos})
+	})
+	mux.HandleFunc("DELETE /__admin/git", func(w http.ResponseWriter, r *http.Request) {
+		n := 0
+		if s.Git != nil {
+			var err error
+			if n, err = s.Git.Reset(); err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+		}
+		writeJSON(w, 200, map[string]int{"deleted": n})
 	})
 
 	mux.HandleFunc("POST /__admin/reload", func(w http.ResponseWriter, r *http.Request) {

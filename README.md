@@ -6,7 +6,7 @@ Local mock server for running a service in isolation. One Go binary; each reques
 1. **Presets**: `-preset github` writes stateful repos/PRs and templated git-data stubs into the mocks dir (never overwriting); `-preset-spec` adds the GHES OpenAPI spec for all other endpoints (12 MB, ~650 MB RAM). Notes and measurements: `docs/github-preset.md`.
 1. **Miss hints**: a 404 lists the 3 nearest stubs and why each did not match (method, path, header, query, body), in the response, the journal and the dashboard.
 1. **State**: rules in `mocks/resources.json` make collections stateful (POST creates, GET returns, 404 before, conflict on repeat, list, PATCH, DELETE). Admin: `GET|POST|DELETE /__admin/resources`.
-1. **Git**: `git push` to `/<owner>/<repo>.git` works out of the box (pack accepted and discarded). `-git-store` keeps pushes in bare repos under `mocks/git/` (needs `git`), so they can be cloned or inspected with `git log`.
+1. **Git**: `git push` to `/<owner>/<repo>.git` works out of the box (pack accepted and discarded). `-git-store` keeps pushes in bare repos under `mocks/git/` (needs `git`), so they can be cloned or inspected with `git log`; `.git` in the URL is optional, `DELETE /__admin/git` wipes them between runs.
 2. **OpenAPI**: every spec in `mocks/specs/` (OpenAPI 3 or Swagger 2). Uses the spec example, else data generated from the schema (seeded by URL, so it's stable).
 3. **OpenAPI example**: an explicit `example` in the spec beats the LLM.
 4. **LLM** (`-llm`): Claude Haiku via cerber invents the response (following the spec schema when there is one) and **saves it as a stub**, so the next identical request is instant and deterministic. Edit or delete the file to change it.

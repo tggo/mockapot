@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -120,3 +122,75 @@ func TestGitStoreRealPush(t *testing.T) {
 
 func httptestReq(target string) *http.Request   { return httptest.NewRequest("GET", target, nil) }
 func httptestServer(s *Server) *httptest.Server { return httptest.NewServer(s) }
+
+func TestGitStoreNoSuffixResetAndParallelInit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	s := setup(t)
+	root := t.TempDir()
+	s.Git = &gitrepo.Handler{Root: root}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+
+	work := t.TempDir()
+	run := func(dir string, args ...string) (string, error) {
+		c := exec.Command("git", args...)
+		c.Dir = dir
+		c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_TERMINAL_PROMPT=0")
+		out, err := c.CombinedOutput()
+		return string(out), err
+	}
+	mk := func(name, msg string) string {
+		d := filepath.Join(work, name)
+		os.MkdirAll(d, 0o755)
+		run(d, "init", "-q", "-b", "main")
+		os.WriteFile(filepath.Join(d, "f"), []byte(msg), 0o644)
+		run(d, "add", ".")
+		run(d, "commit", "-qm", msg)
+		return d
+	}
+	// Push without .git, clone with .git: the same bare repo.
+	a := mk("a", "first")
+	if out, err := run(a, "push", srv.URL+"/acme/svc", "main"); err != nil {
+		t.Fatalf("push without .git: %v %s", err, out)
+	}
+	if out, err := run(work, "clone", "-q", srv.URL+"/acme/svc.git", "c1"); err != nil {
+		t.Fatalf("clone with .git: %v %s", err, out)
+	}
+	if got := do(s, "GET", "/__admin/git", "").Body.String(); !strings.Contains(got, `"acme/svc.git"`) || !strings.Contains(got, `"store"`) {
+		t.Fatalf("list: %s", got)
+	}
+	// An unrelated history is rejected until the repos are reset.
+	b := mk("b", "other")
+	if _, err := run(b, "push", srv.URL+"/acme/svc", "main"); err == nil {
+		t.Fatal("non-fast-forward push accepted before reset")
+	}
+	if got := do(s, "DELETE", "/__admin/resources?git=true", "").Body.String(); !strings.Contains(strings.Join(strings.Fields(got), ""), `"gitRepos":1`) {
+		t.Fatalf("reset: %s", got)
+	}
+	if out, err := run(b, "push", srv.URL+"/acme/svc", "main"); err != nil {
+		t.Fatalf("push after reset: %v %s", err, out)
+	}
+	// Parallel first pushes into one new repo: both must succeed.
+	errs := make(chan string, 2)
+	for _, n := range []string{"p1", "p2"} {
+		d := mk(n, n)
+		go func() {
+			out, err := run(d, "push", srv.URL+"/acme/race", "main:"+filepath.Base(d))
+			if err != nil {
+				errs <- out
+				return
+			}
+			errs <- ""
+		}()
+	}
+	for range 2 {
+		if e := <-errs; e != "" {
+			t.Errorf("parallel push: %s", e)
+		}
+	}
+	if got := do(s, "DELETE", "/__admin/git", "").Body.String(); !strings.Contains(strings.Join(strings.Fields(got), ""), `"deleted":2`) {
+		t.Errorf("delete git: %s", got)
+	}
+}

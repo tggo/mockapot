@@ -15,17 +15,22 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/cgi"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
+	"sync"
 )
 
-// route matches /<repo path>.git/info/refs and /<repo path>.git/git-(receive|upload)-pack.
-var route = regexp.MustCompile(`^/(.+?\.git)/(info/refs|git-receive-pack|git-upload-pack)$`)
+// route matches /<repo path>[.git]/info/refs and /<repo path>[.git]/git-(receive|upload)-pack.
+// The ".git" suffix is optional, as on GitHub: clients often push to the
+// html_url. The endpoints themselves are unambiguous.
+var route = regexp.MustCompile(`^/(.+?)/(info/refs|git-receive-pack|git-upload-pack)$`)
 
 // Repo returns the repository path ("owner/name.git") and the git endpoint,
 // or ok=false when the request is not git smart-HTTP.
@@ -40,12 +45,52 @@ func Repo(r *http.Request) (repo, endpoint string, ok bool) {
 			return "", "", false // dumb HTTP is not supported
 		}
 	}
-	return m[1], m[2], true
+	repo = m[1]
+	if !strings.HasSuffix(repo, ".git") {
+		repo += ".git" // one bare repo on disk for both spellings
+	}
+	return repo, m[2], true
 }
 
 // Handler serves git smart-HTTP. Root "" means sink mode.
 type Handler struct {
 	Root string // where bare repos live in store mode
+
+	mu sync.Mutex // serialises creating and deleting bare repos
+}
+
+// List returns the bare repos in store mode ("owner/name.git"), sorted.
+func (h *Handler) List() []string {
+	out := []string{}
+	if h.Root == "" {
+		return out
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	filepath.WalkDir(h.Root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || !strings.HasSuffix(p, ".git") {
+			return nil
+		}
+		rel, _ := filepath.Rel(h.Root, p)
+		out = append(out, filepath.ToSlash(rel))
+		return filepath.SkipDir
+	})
+	sort.Strings(out)
+	return out
+}
+
+// Reset deletes every bare repo, so a rerun can push the same names again
+// without non-fast-forward. It returns how many were deleted.
+func (h *Handler) Reset() (int, error) {
+	repos := h.List()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range repos {
+		if err := os.RemoveAll(filepath.Join(h.Root, filepath.FromSlash(r))); err != nil {
+			return 0, err
+		}
+	}
+	return len(repos), nil
 }
 
 // Serve answers one git request and returns a short note for the journal.
@@ -188,6 +233,8 @@ func (h *Handler) store(w http.ResponseWriter, r *http.Request, body []byte, rep
 		return "", err
 	}
 	dir := filepath.Join(h.Root, filepath.FromSlash(repo))
+	h.mu.Lock() // two first pushes must not both run git init on one dir
+	defer h.mu.Unlock()
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		if !push {
 			http.Error(w, "mockapot: repository not found (push to it first)", http.StatusNotFound)
@@ -201,6 +248,9 @@ func (h *Handler) store(w http.ResponseWriter, r *http.Request, body []byte, rep
 		exec.Command(gitBin, "-C", dir, "config", "http.receivepack", "true").Run()
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	// http-backend finds the repo from the path: give it the .git spelling.
+	_, endpoint, _ := Repo(r)
+	r.URL.Path = "/" + repo + "/" + endpoint
 	cg := &cgi.Handler{
 		Path: gitBin,
 		Args: []string{"http-backend"},
