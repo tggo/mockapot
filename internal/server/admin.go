@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"github.com/tggo/mockapot/internal/llm"
 	"github.com/tggo/mockapot/internal/resource"
 	"io"
 	"io/fs"
@@ -29,7 +30,7 @@ func (s *Server) guide(w http.ResponseWriter, r *http.Request) {
 		scheme = "https"
 	}
 	on, hint := s.Config()
-	llm := "not configured (start with CERBER_URL + CERBER_API_KEY)"
+	llm := "not configured (start with " + llm.EnvHelp + ")"
 	if s.LLM != nil {
 		llm = "configured, **off** (`PUT /__admin/config {\"llm\":true}` to turn on)"
 		if on {
@@ -271,7 +272,7 @@ func (s *Server) adminRoutes() http.Handler {
 			return
 		}
 		if c.LLM != nil && *c.LLM && s.LLM == nil {
-			writeJSON(w, 409, map[string]string{"error": "LLM not configured: start with CERBER_URL and CERBER_API_KEY"})
+			writeJSON(w, 409, map[string]string{"error": "LLM not configured: start with " + llm.EnvHelp})
 			return
 		}
 		s.cfgMu.Lock()

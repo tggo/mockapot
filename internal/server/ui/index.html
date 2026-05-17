@@ -406,7 +406,7 @@ async function loadStatus() {
     $("nSpecs").textContent = s.specs.length; $("specChip").title = s.specs.join("\n") || "no specs in <dir>/specs";
     for (const sw of [$("llmSw"), $("llmSw2")]) {
       sw.disabled = !s.llm.configured;
-      sw.title = s.llm.configured ? "" : "start with CERBER_URL + CERBER_API_KEY to enable";
+      sw.title = s.llm.configured ? "" : "start with LLM_BASE_URL + LLM_API_KEY, CERBER_URL + CERBER_API_KEY or ANTHROPIC_API_KEY to enable";
       sw.setAttribute("aria-checked", String(s.llm.on));
     }
     $("swState").textContent = s.llm.on ? "ON" : "OFF";

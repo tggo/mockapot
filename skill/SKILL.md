@@ -28,7 +28,7 @@ bin/mockapot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
 bin/mockapot -dir mocks -record https://api.example.com         # capture real API
 ```
 
-- `-llm` needs `CERBER_URL` + `CERBER_API_KEY` (in `~/code/mockapot/.env`, gitignored; read from the CWD). Model flag `-model` (default `claude-haiku-5-5`).
+- `-llm` needs `LLM_BASE_URL`+`LLM_API_KEY`+`LLM_MODEL` (OpenAI-compatible), `CERBER_URL`+`CERBER_API_KEY`, or `ANTHROPIC_API_KEY` (env or `.env` in the CWD; ours: `~/code/mockapot/.env`, gitignored). `-model` overrides the model. Different endpoints are generated in parallel, identical ones once.
 - `-dir` per service is the norm: `~/code/<service>/mocks/` with `mappings/`, `__files/`, `specs/`. Commit stubs and specs; `requests.jsonl` is the full journal (gitignore it).
 - Run it in the background and wait for `GET /__admin/status` to answer before sending traffic.
 

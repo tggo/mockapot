@@ -28,8 +28,8 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (admin API has no auth: keep it on localhost unless a container needs 0.0.0.0)")
 	dir := flag.String("dir", "mocks", "mocks dir: mappings/, __files/, specs/")
-	useLLM := flag.Bool("llm", false, "invent unknown responses with the LLM (needs CERBER_URL, CERBER_API_KEY)")
-	model := flag.String("model", "claude-haiku-5-5", "LLM model on cerber")
+	useLLM := flag.Bool("llm", false, "invent unknown responses with the LLM (needs LLM_BASE_URL+LLM_API_KEY, CERBER_URL+CERBER_API_KEY or ANTHROPIC_API_KEY)")
+	model := flag.String("model", "", "LLM model (default: LLM_MODEL for OpenAI-compatible, claude-haiku-5-5 for Anthropic/cerber)")
 	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
 	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
@@ -69,11 +69,13 @@ func main() {
 		srv.Specs = append(srv.Specs, sp)
 	}
 	if *useLLM {
-		u, k := os.Getenv("CERBER_URL"), os.Getenv("CERBER_API_KEY")
-		if u == "" || k == "" {
-			log.Fatal("-llm needs CERBER_URL and CERBER_API_KEY (env or .env)")
+		if srv.LLM, err = llm.FromEnv(os.Getenv, *model); err != nil {
+			log.Fatal(err)
 		}
-		srv.LLM = llm.New(u, k, *model)
+		if srv.LLM == nil {
+			log.Fatal("-llm needs " + llm.EnvHelp + " (env or .env)")
+		}
+		log.Printf("llm: %s %s", srv.LLM.Provider, srv.LLM.Model)
 	}
 	if *record != "" {
 		if srv.Target, err = url.Parse(*record); err != nil {

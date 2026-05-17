@@ -14,7 +14,9 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,9 +55,9 @@ type Server struct {
 	llmOn   bool
 	llmHint string
 
-	llmMu sync.Mutex // one LLM call at a time: identical requests wait and hit the saved stub
-	start time.Time
-	admin http.Handler
+	llmLocks keyLocks // per request: identical ones wait and hit the saved stub, others run in parallel
+	start    time.Time
+	admin    http.Handler
 }
 
 // Init must be called once before serving.
@@ -233,8 +235,8 @@ func (s *Server) fromSpec(w http.ResponseWriter, r *http.Request, m *oas.Match, 
 }
 
 func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, match *oas.Match, out *outcome) {
-	s.llmMu.Lock()
-	defer s.llmMu.Unlock()
+	unlock := s.llmLocks.lock(r.Method + " " + r.URL.RequestURI() + " " + bodyKey(body))
+	defer unlock()
 	// Another request may have created the stub while we waited.
 	if m := s.Stubs.Find(r, body); m != nil {
 		out.source, out.mapping = "stub", baseName(m.File())
@@ -403,4 +405,43 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	enc.Encode(v)
+}
+
+// keyLocks is a mutex per key, dropped when nobody holds or waits for it.
+type keyLocks struct {
+	mu sync.Mutex
+	m  map[string]*keyLock
+}
+
+type keyLock struct {
+	sync.Mutex
+	refs int
+}
+
+func (k *keyLocks) lock(key string) (unlock func()) {
+	k.mu.Lock()
+	if k.m == nil {
+		k.m = map[string]*keyLock{}
+	}
+	l := k.m[key]
+	if l == nil {
+		l = &keyLock{}
+		k.m[key] = l
+	}
+	l.refs++
+	k.mu.Unlock()
+	l.Lock()
+	return func() {
+		l.Unlock()
+		k.mu.Lock()
+		if l.refs--; l.refs == 0 {
+			delete(k.m, key)
+		}
+		k.mu.Unlock()
+	}
+}
+
+func bodyKey(b []byte) string {
+	sum := sha1.Sum(b)
+	return hex.EncodeToString(sum[:8])
 }

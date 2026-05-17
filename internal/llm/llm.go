@@ -1,6 +1,6 @@
-// Package llm asks Claude Haiku (through the cerber gateway, Anthropic
-// /v1/messages) to invent a plausible HTTP response for a request nothing
-// else could answer.
+// Package llm asks a model to invent a plausible HTTP response for a request
+// nothing else could answer. It speaks Anthropic /v1/messages (Anthropic,
+// cerber) or OpenAI /v1/chat/completions (anything compatible); see env.go.
 package llm
 
 import (
@@ -16,18 +16,29 @@ import (
 )
 
 type Client struct {
-	URL   string // https://cerber.example.com
-	Key   string
-	Model string // claude-haiku-5-5
-	HTTP  *http.Client
+	URL      string // base, without /v1
+	Key      string
+	Model    string
+	Format   Format
+	Provider string // for status: cerber, anthropic, openai-compatible
+	HTTP     *http.Client
 }
+
+// Format is the wire protocol of the endpoint.
+type Format int
+
+const (
+	Anthropic Format = iota // POST /v1/messages
+	OpenAI                  // POST /v1/chat/completions
+)
 
 func New(url, key, model string) *Client {
 	return &Client{
-		URL:   strings.TrimSuffix(strings.TrimRight(url, "/"), "/v1"),
-		Key:   key,
-		Model: model,
-		HTTP:  &http.Client{Timeout: 90 * time.Second, Transport: transport},
+		URL:      strings.TrimSuffix(strings.TrimRight(url, "/"), "/v1"),
+		Key:      key,
+		Model:    model,
+		Provider: "anthropic",
+		HTTP:     &http.Client{Timeout: 90 * time.Second, Transport: transport},
 	}
 }
 
@@ -79,45 +90,72 @@ func (c *Client) Respond(ctx context.Context, in Input) (*Output, error) {
 		fmt.Fprintf(&user, "\nAbout this API: %s\n", in.Hint)
 	}
 
-	req := map[string]any{
-		"model":      c.Model,
-		"max_tokens": 4096,
-		"system":     system,
-		"messages":   []map[string]string{{"role": "user", "content": user.String()}},
+	text, err := c.complete(ctx, user.String())
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", c.Provider, err)
+	}
+	return parse(text)
+}
+
+// complete sends one system+user turn and returns the reply text.
+func (c *Client) complete(ctx context.Context, user string) (string, error) {
+	var req map[string]any
+	path := "/v1/messages"
+	if c.Format == OpenAI {
+		path = "/v1/chat/completions"
+		req = map[string]any{"model": c.Model, "max_tokens": 4096, "messages": []map[string]string{
+			{"role": "system", "content": system}, {"role": "user", "content": user}}}
+	} else {
+		req = map[string]any{"model": c.Model, "max_tokens": 4096, "system": system,
+			"messages": []map[string]string{{"role": "user", "content": user}}}
 	}
 	raw, _ := json.Marshal(req)
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/v1/messages", bytes.NewReader(raw))
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+path, bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("x-api-key", c.Key)
-	hr.Header.Set("anthropic-version", "2023-06-01")
+	if c.Format == OpenAI {
+		if c.Key != "" { // local servers (Ollama, llama.cpp) take none
+			hr.Header.Set("Authorization", "Bearer "+c.Key)
+		}
+	} else {
+		hr.Header.Set("x-api-key", c.Key)
+		hr.Header.Set("anthropic-version", "2023-06-01")
+	}
 	resp, err := c.HTTP.Do(hr)
 	if err != nil {
-		return nil, fmt.Errorf("cerber: %w", err)
+		return "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("cerber: HTTP %d: %.300s", resp.StatusCode, body)
+		return "", fmt.Errorf("HTTP %d: %.300s", resp.StatusCode, body)
 	}
 	var msg struct {
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
-		} `json:"content"`
+		} `json:"content"` // Anthropic
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"` // OpenAI
 	}
 	if err := json.Unmarshal(body, &msg); err != nil {
-		return nil, fmt.Errorf("cerber: %w", err)
+		return "", err
 	}
 	var text strings.Builder
-	for _, c := range msg.Content {
-		if c.Type == "text" {
-			text.WriteString(c.Text)
+	for _, b := range msg.Content {
+		if b.Type == "text" {
+			text.WriteString(b.Text)
 		}
 	}
-	return parse(text.String())
+	for _, ch := range msg.Choices {
+		text.WriteString(ch.Message.Content)
+	}
+	return text.String(), nil
 }
 
 // parse takes the first {...} object out of the reply (the model sometimes
@@ -137,10 +175,10 @@ func parse(s string) (*Output, error) {
 	return &out, nil
 }
 
-// At home cerber.example.com resolves to firebat's LAN address, and macOS
-// blocks LAN connections from Go binaries without Local Network permission.
-// On a refused dial we retry through public DNS (Cloudflare address).
-// Same trick as alex-comic-agent/internal/cerber/dial.go.
+// Only for CERBER_URL: a gateway whose name resolves to a LAN address at
+// home, where macOS blocks LAN connections from Go binaries without Local
+// Network permission. On a refused dial it retries through public DNS
+// (1.1.1.1). Other providers use the default transport.
 var publicDNS = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 	return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "udp", "1.1.1.1:53")
 }}

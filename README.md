@@ -22,7 +22,12 @@ bin/mockapot -dir mocks -record https://api.github.com          # proxy real API
 curl -X POST localhost:8080/__admin/reload                              # re-read mappings after editing
 ```
 
-`-llm` needs `CERBER_URL` and `CERBER_API_KEY` (env or a gitignored `.env`). Model: `-model claude-haiku-5-5`.
+`-llm` needs one provider (env or a gitignored `.env`), first match wins:
+- `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL`: any OpenAI-compatible `/v1/chat/completions` (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama; the key may be empty for local servers);
+- `CERBER_URL` + `CERBER_API_KEY`: an Anthropic `/v1/messages` gateway;
+- `ANTHROPIC_API_KEY` (optional `ANTHROPIC_BASE_URL`).
+
+`-model` overrides the model (Anthropic default `claude-haiku-5-5`). Different unknown endpoints are generated in parallel; identical requests wait for the first and get its saved stub.
 
 Point the service under test at it: base URL → `http://localhost:8080`, and for Google clients use `option.WithEndpoint(...)` + `option.WithoutAuthentication()`.
 
