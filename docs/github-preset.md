@@ -32,7 +32,8 @@ Right names and plausible shapes, but 3–12 s per new request (cached afterward
 
 `-preset github` writes into the mocks dir (never overwriting):
 
-- `resources.json`: stateful repos (`POST /api/v3/orgs/{owner}/repos` → `/api/v3/repos/{owner}/{name}`, 404 before, 422 on repeat, `permissions` admin) and pulls (numbered per repo from 1).
+- `resources.json`: stateful repos (`POST /api/v3/orgs/{owner}/repos` → `/api/v3/repos/{owner}/{name}`, 404 before, 422 on repeat, `permissions` admin, private) and pulls (numbered per repo from 1; `head`/`base` strings from the body become `{ref, sha, label}` objects, as GitHub answers). The same two rules again without `/api/v3` for api.github.com clients.
+- Templates use `regexExtract` on the path, so every stub serves both prefixes and branch names with `/` (`refs/heads/feature/x`).
 - `mappings/gh-*.json`: templated stubs for users/orgs, git blobs/trees/commits (sha = sha1 of the body), refs create/update, commits list, branch protection, a GraphQL fallback.
 - Only with `-preset-spec` (off by default since 2026-12-03): `specs/ghes-3.23.json` (pinned commit), so everything else answers with the documented shape. Off by default because in the Backstage sequence it answered one call (`contents/catalog-info.yaml`, with the example's README) for a 12 MB download and ~160 MB of RAM once loaded (the load itself peaks near 650 MB for about a second).
 - git push works through the built-in git handler.

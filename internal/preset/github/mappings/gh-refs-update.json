@@ -1,6 +1,22 @@
-{"name": "github preset: update ref",
+{
+ "name": "github preset: update ref (branch names may contain /)",
  "priority": 7,
- "request": {"method": "PATCH", "urlPathPattern": "/api/v3/repos/[^/]+/[^/]+/git/refs/.+"},
- "response": {"status": 200, "transformers": ["response-template"],
-   "jsonBody": {"ref": "refs/{{request.path.7}}/{{request.path.8}}", "url": "http://{{request.host}}{{request.path}}",
-     "object": {"type": "commit", "sha": "{{jsonPath request.body '$.sha'}}"}}}}
+ "request": {
+  "method": "PATCH",
+  "urlPathPattern": "(/api/v3)?/repos/[^/]+/[^/]+/git/refs/.+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "ref": "refs/{{regexExtract request.path '/git/refs/(.+)$'}}",
+   "url": "http://{{request.host}}{{request.path}}",
+   "object": {
+    "type": "commit",
+    "sha": "{{jsonPath request.body '$.sha'}}"
+   }
+  }
+ }
+}

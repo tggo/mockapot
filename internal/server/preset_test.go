@@ -72,3 +72,58 @@ func TestPresetGithub(t *testing.T) {
 		t.Fatalf("user: %v", u)
 	}
 }
+
+// Review of MOCKAPOT-9: structured PR head/base, branches with "/",
+// private/visibility agree, and the api.github.com paths (no /api/v3).
+func TestPresetGithubShapes(t *testing.T) {
+	dir := t.TempDir()
+	_, err := preset.Apply("github", dir, false)
+	must(t, err)
+	stubs, err := stub.Open(dir)
+	must(t, err)
+	res, err := resource.Open(dir)
+	must(t, err)
+	jr, _ := journal.New(100, "")
+	s := &Server{Stubs: stubs, Res: res, Journal: jr}
+	s.Init(false, "")
+	get := func(method, path, body string, want int) map[string]any {
+		t.Helper()
+		w := do(s, method, path, body)
+		if w.Code != want {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body.String())
+		}
+		var m map[string]any
+		json.Unmarshal(w.Body.Bytes(), &m)
+		return m
+	}
+	for _, api := range []string{"/api/v3", ""} {
+		repo := get("POST", api+"/orgs/acme/repos", `{"name":"svc"}`, 201)
+		if repo["private"] != true || repo["visibility"] != "private" {
+			t.Errorf("%q private/visibility: %v %v", api, repo["private"], repo["visibility"])
+		}
+		pr := get("POST", api+"/repos/acme/svc/pulls", `{"title":"t","head":"feature/new-service","base":"main"}`, 201)
+		head, _ := pr["head"].(map[string]any)
+		base, _ := pr["base"].(map[string]any)
+		if head["ref"] != "feature/new-service" || base["ref"] != "main" || len(head["sha"].(string)) != 40 {
+			t.Errorf("%q PR head/base: %v %v", api, pr["head"], pr["base"])
+		}
+		if pr["title"] != "t" || pr["number"] != float64(1) {
+			t.Errorf("%q PR fields: %v", api, pr)
+		}
+		if got := get("GET", api+"/repos/acme/svc/pulls/1", "", 200)["head"].(map[string]any)["ref"]; got != "feature/new-service" {
+			t.Errorf("%q stored head: %v", api, got)
+		}
+		ref := get("PATCH", api+"/repos/acme/svc/git/refs/heads/feature/new-service", `{"sha":"abc"}`, 200)
+		if ref["ref"] != "refs/heads/feature/new-service" {
+			t.Errorf("%q ref with slash: %v", api, ref["ref"])
+		}
+		if u := get("GET", api+"/users/octo", "", 200); u["login"] != "octo" {
+			t.Errorf("%q user login: %v", api, u["login"])
+		}
+	}
+	// A PR without head is refused, as GitHub does.
+	get("POST", "/repos/acme/svc/pulls", `{"title":"x","base":"main"}`, 422)
+	// graphql on both paths
+	get("POST", "/api/graphql", `{"query":"query { viewer { login } }"}`, 200)
+	get("POST", "/graphql", `{"query":"query { viewer { login } }"}`, 200)
+}

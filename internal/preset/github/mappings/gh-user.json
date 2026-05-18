@@ -1,6 +1,21 @@
-{"name": "github preset: user or org",
+{
+ "name": "github preset: user or org",
  "priority": 7,
- "request": {"method": "GET", "urlPathPattern": "/api/v3/(users|orgs)/[^/]+"},
- "response": {"status": 200, "transformers": ["response-template"],
-   "jsonBody": {"login": "{{request.path.3}}", "id": 1, "type": "Organization",
-     "html_url": "http://{{request.host}}/{{request.path.3}}", "url": "http://{{request.host}}{{request.path}}"}}}
+ "request": {
+  "method": "GET",
+  "urlPathPattern": "(/api/v3)?/(users|orgs)/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "login": "{{regexExtract request.path '/(?:users|orgs)/([^/]+)$'}}",
+   "id": 1,
+   "type": "Organization",
+   "html_url": "http://{{request.host}}/{{regexExtract request.path '/(?:users|orgs)/([^/]+)$'}}",
+   "url": "http://{{request.host}}{{request.path}}"
+  }
+ }
+}

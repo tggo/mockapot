@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 //	{{request.query.page}}  {{request.headers.X-Request-Id}}  {{request.body}}
 //	{{jsonPath request.body '$.name'}}
 //	{{sha1 request.body}}  {{sha1 (jsonPath request.body '$.content')}}
+//	{{regexExtract request.path 'git/refs/(.+)$'}}   (group 1, or the whole match; "" when none)
 //	{{uuid}}  {{now}}  (RFC 3339, UTC)
 //
 // An expression it does not understand is left in the output unchanged, so a
@@ -88,6 +90,24 @@ func (c *tctx) eval(expr string) (string, bool) {
 		v, ok := c.arg(args[1])
 		sum := sha1.Sum([]byte(v))
 		return hex.EncodeToString(sum[:]), ok
+	case "regexExtract":
+		if len(args) != 3 {
+			return "", false
+		}
+		src, ok := c.arg(args[1])
+		expr, eok := unquote(args[2])
+		re, err := regexp.Compile(expr)
+		if !ok || !eok || err != nil {
+			return "", false
+		}
+		m := re.FindStringSubmatch(src)
+		switch {
+		case m == nil:
+			return "", true
+		case len(m) > 1:
+			return m[1], true
+		}
+		return m[0], true
 	case "jsonPath":
 		if len(args) != 3 {
 			return "", false

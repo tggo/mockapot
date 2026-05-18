@@ -1,5 +1,18 @@
-{"name": "github preset: branch protection",
+{
+ "name": "github preset: branch protection",
  "priority": 7,
- "request": {"method": "PUT", "urlPathPattern": "/api/v3/repos/[^/]+/[^/]+/branches/[^/]+/protection"},
- "response": {"status": 200, "transformers": ["response-template"],
-   "jsonBody": {"url": "http://{{request.host}}{{request.path}}", "enabled": true}}}
+ "request": {
+  "method": "PUT",
+  "urlPathPattern": "(/api/v3)?/repos/[^/]+/[^/]+/branches/.+/protection"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "url": "http://{{request.host}}{{request.path}}",
+   "enabled": true
+  }
+ }
+}

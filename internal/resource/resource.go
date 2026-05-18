@@ -17,9 +17,13 @@
 // (fromBody), and {seq}, the create counter (for numbered items like PRs).
 // In defaults, {{host}} is the Host the client called (links back to the mock).
 // {{seq}} counts creates per collection path, so each repo's PRs start at 1.
-// The stored item is defaults (with {{var}}, {{seq}}, {{uuid}},
-// {{now}} filled in) overlaid with the request body. With persist, items are
-// kept in <dir>/resources.state.json across restarts.
+// The stored item is defaults (with {{var}}, {{seq}}, {{uuid}}, {{sha}},
+// {{now}} filled in) overlaid with the request body. A body value that is
+// not an object never replaces a default that is one: GitHub takes
+// "head": "feature/x" but answers "head": {"ref": "feature/x", "sha": ...},
+// so the rule takes the string with fromBody {"head": "$.head"} and shapes it
+// in defaults {"head": {"ref": "{{head}}", "sha": "{{sha}}"}}. With persist,
+// items are kept in <dir>/resources.state.json across restarts.
 package resource
 
 import (
@@ -266,9 +270,7 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 	}
 	s.seqs[coll] = n
 	obj := s.defaults(rule, vars, n)
-	for k, v := range in {
-		obj[k] = v
-	}
+	overlay(obj, in)
 	s.items[rule.Name][key] = obj
 	s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 	s.save()
@@ -320,9 +322,7 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 			obj, status = s.defaults(rule, vars, s.seqs[coll]), http.StatusCreated
 			s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 		}
-		for k, v := range in {
-			obj[k] = v
-		}
+		overlay(obj, in)
 		s.items[rule.Name][key] = obj
 		s.save()
 		return Result{Status: status, Rule: rule.Name, Body: obj, Note: strings.ToLower(method) + " " + key}
@@ -352,6 +352,10 @@ func (s *Store) defaults(rule *Rule, vars map[string]string, seq int) map[string
 					return strconv.Itoa(seq)
 				case "uuid":
 					return uuid()
+				case "sha": // a git object id
+					var b [20]byte
+					rand.Read(b[:])
+					return fmt.Sprintf("%x", b)
 				case "now":
 					return time.Now().UTC().Format(time.RFC3339)
 				}
@@ -372,6 +376,19 @@ func (s *Store) defaults(rule *Rule, vars map[string]string, seq int) map[string
 		return v
 	}
 	return fill(obj).(map[string]any)
+}
+
+// overlay copies the body onto the item, except where the item has an object
+// and the body a plain value: the shaped default stays (see package doc).
+func overlay(obj, in map[string]any) {
+	for k, v := range in {
+		if _, isObj := obj[k].(map[string]any); isObj {
+			if _, inObj := v.(map[string]any); !inObj {
+				continue
+			}
+		}
+		obj[k] = v
+	}
 }
 
 var placeholder = regexp.MustCompile(`\{\{[A-Za-z_][A-Za-z0-9_]*\}\}`)

@@ -4,22 +4,34 @@
       "name": "github-repos",
       "collection": "/api/v3/orgs/{owner}/repos",
       "item": "/api/v3/repos/{owner}/{name}",
-      "fromBody": {"name": "$.name"},
+      "fromBody": {
+        "name": "$.name"
+      },
       "conflictStatus": 422,
       "defaults": {
         "id": "{{seq}}",
         "node_id": "R_mock{{seq}}",
         "full_name": "{{owner}}/{{name}}",
-        "private": false,
+        "private": true,
         "visibility": "private",
         "default_branch": "main",
-        "owner": {"login": "{{owner}}", "id": 1, "type": "Organization"},
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
         "html_url": "http://{{host}}/{{owner}}/{{name}}",
         "url": "http://{{host}}/api/v3/repos/{{owner}}/{{name}}",
         "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
         "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
         "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
-        "permissions": {"admin": true, "maintain": true, "push": true, "triage": true, "pull": true},
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
         "created_at": "{{now}}",
         "updated_at": "{{now}}",
         "pushed_at": "{{now}}"
@@ -29,15 +41,105 @@
       "name": "github-pulls",
       "collection": "/api/v3/repos/{owner}/{repo}/pulls",
       "item": "/api/v3/repos/{owner}/{repo}/pulls/{seq}",
+      "fromBody": {
+        "head": "$.head",
+        "base": "$.base"
+      },
       "defaults": {
         "id": "{{seq}}",
         "number": "{{seq}}",
         "state": "open",
         "draft": false,
         "merged": false,
+        "head": {
+          "ref": "{{head}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{head}}"
+        },
+        "base": {
+          "ref": "{{base}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{base}}"
+        },
         "html_url": "http://{{host}}/{{owner}}/{{repo}}/pull/{{seq}}",
         "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/pulls/{{seq}}",
-        "user": {"login": "mockapot", "id": 1, "type": "Bot"},
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-repos-dotcom",
+      "collection": "/orgs/{owner}/repos",
+      "item": "/repos/{owner}/{name}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "conflictStatus": 422,
+      "defaults": {
+        "id": "{{seq}}",
+        "node_id": "R_mock{{seq}}",
+        "full_name": "{{owner}}/{{name}}",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{name}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{name}}",
+        "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
+        "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
+        "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "pushed_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-pulls-dotcom",
+      "collection": "/repos/{owner}/{repo}/pulls",
+      "item": "/repos/{owner}/{repo}/pulls/{seq}",
+      "fromBody": {
+        "head": "$.head",
+        "base": "$.base"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "number": "{{seq}}",
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "head": {
+          "ref": "{{head}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{head}}"
+        },
+        "base": {
+          "ref": "{{base}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{base}}"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/pull/{{seq}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/pulls/{{seq}}",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
         "created_at": "{{now}}",
         "updated_at": "{{now}}"
       }

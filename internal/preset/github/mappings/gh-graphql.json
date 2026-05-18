@@ -1,4 +1,18 @@
-{"name": "github preset: GraphQL fallback (add stubs with graphqlOperation for specific queries)",
+{
+ "name": "github preset: GraphQL fallback (add stubs with graphqlOperation for specific queries)",
  "priority": 9,
- "request": {"method": "POST", "urlPath": "/api/graphql"},
- "response": {"status": 200, "jsonBody": {"data": {"repository": {"ref": null}}}}}
+ "request": {
+  "method": "POST",
+  "urlPathPattern": "(/api)?/graphql"
+ },
+ "response": {
+  "status": 200,
+  "jsonBody": {
+   "data": {
+    "repository": {
+     "ref": null
+    }
+   }
+  }
+ }
+}

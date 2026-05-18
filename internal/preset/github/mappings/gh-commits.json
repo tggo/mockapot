@@ -1,6 +1,26 @@
-{"name": "github preset: list commits (one, sha derived from the repo path)",
+{
+ "name": "github preset: list commits (one, sha derived from the repo path)",
  "priority": 7,
- "request": {"method": "GET", "urlPathPattern": "/api/v3/repos/[^/]+/[^/]+/commits"},
- "response": {"status": 200, "transformers": ["response-template"],
-   "jsonBody": [{"sha": "{{sha1 request.path}}", "commit": {"message": "init", "tree": {"sha": "{{sha1 request.url}}"}},
-     "html_url": "http://{{request.host}}/{{request.path.3}}/{{request.path.4}}/commit/{{sha1 request.path}}"}]}}
+ "request": {
+  "method": "GET",
+  "urlPathPattern": "(/api/v3)?/repos/[^/]+/[^/]+/commits"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": [
+   {
+    "sha": "{{sha1 request.path}}",
+    "commit": {
+     "message": "init",
+     "tree": {
+      "sha": "{{sha1 request.url}}"
+     }
+    },
+    "html_url": "http://{{request.host}}/{{regexExtract request.path 'repos/([^/]+/[^/]+)/'}}/commit/{{sha1 request.path}}"
+   }
+  ]
+ }
+}
