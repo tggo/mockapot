@@ -180,6 +180,28 @@ td.ms.slow{color:var(--ai-text)}
 .srow .f{grid-column:2/4;color:var(--dim);font-size:11px;overflow-wrap:anywhere;margin-top:-4px}
 .srow pre{grid-column:1/-1}
 .srow.hit{background:var(--sel)}
+/* resources view */
+.rhead{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--dim)}
+.rrow{padding:6px 10px;border-bottom:1px solid var(--line)}
+.rrow.hit{background:var(--sel)}
+.rrow .rt{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.rrow .rn{font-weight:800;overflow-wrap:anywhere}
+.rrow .rcnt{margin-left:auto;color:var(--dim)}
+.rrow .rpath{margin:2px 0;color:var(--dim);overflow-wrap:anywhere}
+.rrow .rvars .c{text-transform:none;letter-spacing:0;font-weight:500}
+.rrow .rvars{display:flex;gap:4px 8px;flex-wrap:wrap;align-items:center;margin:2px 0}
+.rrow ul{list-style:none;margin:4px 0 0;padding:0;border-top:1px solid var(--line)}
+.rrow li{border-bottom:1px dashed var(--line)}
+.rrow li:last-child{border-bottom:0}
+.rrow li .what{display:flex;gap:8px;width:100%;min-height:26px;align-items:center;background:none;border:0;padding:0 2px;cursor:pointer;text-align:left;overflow-wrap:anywhere}
+.rrow li .what:hover{background:var(--sel)}
+.rrow li .what::before{content:"▸";color:var(--dim)} .rrow li .what[aria-expanded=true]::before{content:"▾"}
+.rrow pre.code{max-height:280px;border:1px solid var(--line);background:var(--well);margin:2px 0 6px}
+.rsec{padding:6px 10px;border-bottom:1px solid var(--line)}
+.rsec .k{display:block;margin-bottom:4px}
+.rsec div{overflow-wrap:anywhere}
+label.chk{display:inline-flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+label.chk input{accent-color:var(--acc);margin:0}
 details.add{border-top:1px solid var(--line)}
 details.add summary{cursor:pointer;padding:6px 10px;color:var(--dim);list-style:none}
 details.add summary::before{content:"▸ "} details.add[open] summary::before{content:"▾ "}
@@ -256,6 +278,8 @@ kbd{font:inherit;font-size:10.5px}
   .hbw{display:none}
   main{padding:10px;gap:10px}
   .b,.sw,.stab,.in{min-height:44px} .in,textarea.in{font-size:16px}
+  label.chk{min-height:44px;white-space:normal}
+  .rrow li .what{min-height:44px}
   .hints .hm{display:flex;flex:1 0 100%;align-items:center;justify-content:space-between;gap:8px}
   .hints .go{min-height:44px;height:auto}
   #llmMobile{padding:8px 10px}
@@ -307,6 +331,7 @@ kbd{font:inherit;font-size:10.5px}
         <span class="h-t" role="tablist" aria-label="View">
           <button class="b" role="tab" id="tab-log" aria-controls="logView" aria-selected="true" data-view="log" aria-pressed="true"><kbd>t</kbd> traffic</button>
           <button class="b" role="tab" id="tab-stubs" aria-controls="stubView" aria-selected="false" data-view="stubs" aria-pressed="false"><kbd>s</kbd> stubs</button>
+          <button class="b" role="tab" id="tab-res" aria-controls="resView" aria-selected="false" data-view="res" aria-pressed="false"><kbd>e</kbd> resources</button>
         </span>
         <span class="cnt tn" id="shown"></span>
         <span class="sp"></span>
@@ -316,6 +341,10 @@ kbd{font:inherit;font-size:10.5px}
           <button class="b b-bad" id="clear">clear</button>
         </span>
         <span id="stubTools" style="display:none"><button class="b" id="reload">reload from disk</button></span>
+        <span id="resTools" style="display:none">
+          <label class="chk" id="gitToo" hidden><input type="checkbox" id="gitToo-cb"> also delete pushed git repos</label>
+          <button class="b b-bad" id="resetRes">reset state</button>
+        </span>
       </div>
       <div class="scroll" id="logView" role="tabpanel" aria-labelledby="tab-log">
         <table>
@@ -337,6 +366,25 @@ kbd{font:inherit;font-size:10.5px}
           </div>
         </details>
       </div>
+      <div class="scroll" id="resView" role="tabpanel" aria-labelledby="tab-res" hidden>
+        <div class="rhead" id="resHead"></div>
+        <div id="resList" aria-live="polite"></div>
+        <div id="gitSec" class="rsec" hidden></div>
+        <details class="add">
+          <summary>add rule · JSON</summary>
+          <div class="body">
+            <textarea class="in" id="newRule" spellcheck="false" aria-label="New resource rule JSON" placeholder='{
+  "name": "orders",
+  "collection": "/v1/shops/{shop}/orders",
+  "item": "/v1/shops/{shop}/orders/{id}",
+  "fromBody": { "id": "$.id" },
+  "conflictStatus": 409,
+  "defaults": { "id": "{{seq}}" }
+}'></textarea>
+            <div class="acts" style="margin-top:6px"><button class="b b-pri" id="addRule">save rule</button><span class="note" id="ruleMsg" role="status"></span></div>
+          </div>
+        </details>
+      </div>
     </section>
 
     <section class="panel side sheet" aria-label="Request detail">
@@ -351,7 +399,7 @@ kbd{font:inherit;font-size:10.5px}
   </main>
 
   <footer class="status">
-    <span><kbd>/</kbd> filter</span><span><kbd>j</kbd><kbd>k</kbd> move</span><span><kbd>t</kbd><kbd>s</kbd> view</span>
+    <span><kbd>/</kbd> filter</span><span><kbd>j</kbd><kbd>k</kbd> move</span><span><kbd>t</kbd><kbd>s</kbd><kbd>e</kbd> view</span>
     <span><kbd>m</kbd><kbd>r</kbd><kbd>o</kbd> sheet</span><span><kbd>p</kbd> pause</span><span><kbd>l</kbd> llm</span>
     <span class="sp"></span><span id="foot"></span>
   </footer>
@@ -378,7 +426,7 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); };
 
-const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [], tab: "meta" };
+const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [], tab: "meta", view: "log" };
 const MAX = 500;
 const SOURCES = ["stub", "state", "spec", "llm", "rec", "git", "miss", "error"];
 $("selfUrl").textContent = location.origin;
@@ -516,6 +564,7 @@ function connect() {
     const e = JSON.parse(m.data);
     if (state.paused) { state.buffer.unshift(e); $("pause").textContent = `resume · ${state.buffer.length}`; return; }
     push(e);
+    if (state.view === "res" && (e.source === "state" || e.source === "git")) refreshResSoon();
     if (e.source === "llm" || e.source === "rec") loadStatus();
   };
 }
@@ -624,6 +673,11 @@ async function select(id, keepScroll) {
       bStub.onclick = () => { showView("stubs", e.mapping); };
       acts.append(bStub);
     }
+    if (e.source === "state" && e.mapping) {
+      const bRule = el("button", { class: "b", text: "show rule ›" });
+      bRule.onclick = () => showView("res", e.mapping);
+      acts.append(bRule);
+    }
     const kv = el("dl", { class: "kv tn" });
     const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; const dd = el("dd", { class: cls || "" }); typeof v === "string" || typeof v === "number" ? dd.textContent = v : dd.append(v); kv.append(el("dt", { text: k }), dd); };
     add("source", el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }));
@@ -684,10 +738,12 @@ async function pin(e) {
 /* ---------- stubs ---------- */
 function showView(v, focusFile) {
   document.querySelectorAll("[data-view]").forEach((t) => { const on = t.dataset.view === v; t.setAttribute("aria-selected", String(on)); t.setAttribute("aria-pressed", String(on)); });
-  $("logView").hidden = v !== "log"; $("stubView").hidden = v !== "stubs";
+  state.view = v;
+  $("logView").hidden = v !== "log"; $("stubView").hidden = v !== "stubs"; $("resView").hidden = v !== "res";
   $("logTools").style.display = v === "log" ? "contents" : "none";
   $("stubTools").style.display = v === "stubs" ? "contents" : "none";
-  if (v === "stubs") loadStubs(focusFile); else shown();
+  $("resTools").style.display = v === "res" ? "contents" : "none";
+  if (v === "stubs") loadStubs(focusFile); else if (v === "res") { if (!focusFile) resHit = ""; loadResources(focusFile); } else shown();
 }
 document.querySelectorAll("[data-view]").forEach((t) => t.onclick = () => showView(t.dataset.view));
 function matcher(rq) {
@@ -733,6 +789,83 @@ $("addStub").onclick = async () => {
   catch (e) { msg.textContent = "✗ " + e.message; msg.style.color = "var(--red)"; }
 };
 
+/* ---------- resources ---------- */
+let resHit = "";
+const resOpen = new Set(); // "rule\0itemPath" expanded items survive a refresh
+async function loadResources(focusRule) {
+  let r, g = { mode: "off", repos: [] };
+  try { r = await api("/resources"); } catch (e) { toast("✗ " + e.message); return; }
+  try { g = await api("/git"); } catch (e) { /* older server: no git section */ }
+  if (state.view !== "res") return;
+  if (focusRule) resHit = focusRule; // stays highlighted across live refreshes
+  const rules = r.rules || [], items = r.items || {};
+  $("shown").textContent = rules.length + (rules.length === 1 ? " rule" : " rules");
+
+  const head = $("resHead"); head.replaceChildren(
+    el("span", { class: "k", text: "persist" }),
+    el("span", { class: "c " + (r.persist ? "c-state" : "c-stub"), text: r.persist ? "on" : "off", title: r.persist ? "items are kept in resources.state.json across restarts" : "items are forgotten on restart" }),
+    el("span", { class: "k", text: "git" }), el("span", { class: "c c-git", text: g.mode }));
+  const store = g.mode === "store";
+  $("gitToo").hidden = !store;
+  if (!store) $("gitToo-cb").checked = false;
+
+  const list = $("resList"); list.replaceChildren();
+  if (!rules.length) list.append(el("div", { class: "empty", text: "no resource rules — add <dir>/resources.json, start with -preset github, or add one below" }));
+  for (const rule of rules) {
+    const mine = items[rule.name] || {}, paths = Object.keys(mine).sort();
+    const vars = Object.entries(rule.fromBody || {});
+    const row = el("div", { class: "rrow", "data-rule": rule.name },
+      el("div", { class: "rt" }, el("span", { class: "c c-state", text: "rule" }), el("span", { class: "rn", text: rule.name }),
+        el("span", { class: "rcnt tn", text: paths.length + (paths.length === 1 ? " item" : " items") })),
+      el("div", { class: "rpath", text: rule.collection + " → " + rule.item + (rule.conflictStatus ? " · conflict " + rule.conflictStatus : "") }));
+    if (vars.length) row.append(el("div", { class: "rvars" }, el("span", { class: "k", text: "from body" }),
+      ...vars.map(([k, v]) => el("span", { class: "c c-stub", text: k + " ← " + v }))));
+    if (paths.length) {
+      const ul = el("ul");
+      for (const p of paths) {
+        const key = rule.name + "\0" + p;
+        const pre = codeBlock(JSON.stringify(mine[p])).pre; pre.hidden = !resOpen.has(key); pre.tabIndex = 0; pre.setAttribute("aria-label", "JSON of " + p);
+        const what = el("button", { class: "what", "aria-expanded": String(resOpen.has(key)) }, el("span", { text: p }));
+        what.onclick = () => { pre.hidden = !pre.hidden; what.setAttribute("aria-expanded", String(!pre.hidden)); pre.hidden ? resOpen.delete(key) : resOpen.add(key); };
+        ul.append(el("li", {}, what, pre));
+      }
+      row.append(ul);
+    }
+    list.append(row);
+    if (rule.name === resHit) row.classList.add("hit");
+    if (rule.name === focusRule) { setTimeout(() => row.scrollIntoView({ block: "center" }), 0); }
+  }
+
+  const gs = $("gitSec"); gs.hidden = !store; gs.replaceChildren();
+  if (store) {
+    gs.append(el("span", { class: "k", text: "git repos · " + (g.repos || []).length }));
+    if (!(g.repos || []).length) gs.append(el("div", { class: "note", text: "nothing pushed yet — git push " + location.origin + "/<owner>/<repo>" }));
+    for (const repo of g.repos || []) gs.append(el("div", { text: repo }));
+  }
+}
+$("resetRes").onclick = async () => {
+  const b = $("resetRes"), disarm = () => { clearTimeout(b._t); b.classList.remove("armed"); b.textContent = "reset state"; };
+  if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "confirm?"; b._t = setTimeout(disarm, 3000); return; }
+  disarm();
+  const git = !$("gitToo").hidden && $("gitToo-cb").checked;
+  try {
+    await api("/resources" + (git ? "?git=true" : ""), { method: "DELETE" });
+    resOpen.clear(); $("gitToo-cb").checked = false;
+    toast(git ? "state and git repos reset" : "state reset"); loadResources(); loadStatus();
+  } catch (e) { toast("✗ " + e.message); }
+};
+$("resetRes").onblur = () => { const b = $("resetRes"); clearTimeout(b._t); b.classList.remove("armed"); b.textContent = "reset state"; };
+$("addRule").onclick = async () => {
+  const msg = $("ruleMsg"), btn = $("addRule"); msg.textContent = ""; msg.style.color = "";
+  try { JSON.parse($("newRule").value); } catch (e) { msg.textContent = "✗ not JSON: " + e.message; msg.style.color = "var(--red)"; return; }
+  btn.disabled = true;
+  try { const r = await api("/resources", { method: "POST", body: $("newRule").value }); msg.textContent = "saved " + r.name; loadResources(r.name); }
+  catch (e) { msg.textContent = "✗ " + e.message; msg.style.color = "var(--red)"; }
+  btn.disabled = false;
+};
+let resTimer;
+const refreshResSoon = () => { clearTimeout(resTimer); resTimer = setTimeout(() => { if (state.view === "res") loadResources(); }, 300); };
+
 /* ---------- keyboard ---------- */
 document.addEventListener("keydown", (ev) => {
   if (ev.target.matches("input,textarea")) { if (ev.key === "Escape") ev.target.blur(); return; }
@@ -741,6 +874,7 @@ document.addEventListener("keydown", (ev) => {
   if (k === "/") { ev.preventDefault(); showView("log"); $("q").focus(); return; }
   if (k === "t") return showView("log");
   if (k === "s") return showView("stubs");
+  if (k === "e") return showView("res");
   if (k === "m") return showTab("meta");
   if (k === "r") return showTab("req");
   if (k === "o") return showTab("resp");
