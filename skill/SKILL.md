@@ -1,6 +1,6 @@
 ---
 name: mockapot
-description: Run and control mockapot — our local mock HTTP server (~/code/mockapot) that stands in for external APIs (Google REST APIs, Backstage, Stripe, any OpenAPI/Swagger spec, or an API with no spec at all) so a service can run in isolation. Use when a service fails locally because it can't reach an external API, when the user says "замокай API", "підніми мок", "mockapot", "mock the Google API", "запусти сервіс ізольовано", "зроби стаб", "що сервіс викликав", "подивись трафік мока", or when an agent needs to add/inspect/delete stubs, read the request journal, record a real API, or toggle the LLM fallback. Drives everything through the admin HTTP API with curl.
+description: Run and control mockapot — a local mock HTTP server (github.com/tggo/mockapot) that stands in for external APIs (Google REST APIs, Backstage, Stripe, any OpenAPI/Swagger spec, or an API with no spec at all) so a service can run in isolation. Use when a service fails locally because it can't reach an external API, when the user says "замокай API", "підніми мок", "mockapot", "mock the Google API", "запусти сервіс ізольовано", "зроби стаб", "що сервіс викликав", "подивись трафік мока", or when an agent needs to add/inspect/delete stubs, read the request journal, record a real API, or toggle the LLM fallback. Drives everything through the admin HTTP API with curl.
 ---
 
 # mockapot
@@ -13,7 +13,7 @@ One Go binary. Each request is answered by the first source that can:
 1. **git** — `git push` to `$B/<owner>/<repo>.git` is accepted (discarded; with `-git-store` kept in `<dir>/git/`, cloneable; `.git` optional; `DELETE $B/__admin/resources?git=true` resets state and repos before a rerun)
 2. **rec** — record mode only: proxy to the real API, save the answer as a stub
 3. **spec** — OpenAPI 3 / Swagger 2 operation in `<dir>/specs/` that has an explicit **example**
-4. **llm** — Claude Haiku via cerber invents the answer (fits the spec schema and status if the path is in a spec), then it is **saved as a stub** (`llm-*.json`), so the next identical request is instant and deterministic
+4. **llm** — the LLM invents the answer (fits the spec schema and status if the path is in a spec), then it is **saved as a stub** (`llm-*.json`), so the next identical request is instant and deterministic
 5. **spec** — schema-generated data (LLM off)
 6. **miss** — 404 JSON
 
@@ -22,13 +22,13 @@ Dashboard: `http://localhost:<port>/__ui/` (live traffic, headers/bodies, stubs,
 ## Start
 
 ```sh
-cd ~/code/mockapot && make build
-bin/mockapot -dir mocks                                         # stubs + specs only
-bin/mockapot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
-bin/mockapot -dir mocks -record https://api.example.com         # capture real API
+go install github.com/tggo/mockapot/cmd/mockapot@latest
+mockapot -dir mocks                                         # stubs + specs only
+mockapot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM
+mockapot -dir mocks -record https://api.example.com         # capture real API
 ```
 
-- `-llm` needs `LLM_BASE_URL`+`LLM_API_KEY`+`LLM_MODEL` (OpenAI-compatible), `CERBER_URL`+`CERBER_API_KEY`, or `ANTHROPIC_API_KEY` (env or `.env` in the CWD; ours: `~/code/mockapot/.env`, gitignored). `-model` overrides the model. Different endpoints are generated in parallel, identical ones once.
+- `-llm` needs `LLM_BASE_URL`+`LLM_API_KEY`+`LLM_MODEL` (OpenAI-compatible), `CERBER_URL`+`CERBER_API_KEY`, or `ANTHROPIC_API_KEY` (env or a gitignored `.env` in the CWD). `-model` overrides the model. Different endpoints are generated in parallel, identical ones once.
 - `-dir` per service is the norm: `~/code/<service>/mocks/` with `mappings/`, `__files/`, `specs/`. Commit stubs and specs; `requests.jsonl` is the full journal (gitignore it).
 - Run it in the background and wait for `GET /__admin/status` to answer before sending traffic.
 
@@ -83,5 +83,5 @@ Supported matchers: `method` (or `ANY`), `url` (path+query exact), `urlPath`, `u
 - LLM stubs match the **exact URL incl. query**; another query value = new LLM call + new file. Widen by editing the file to `urlPath` / `urlPathPattern`.
 - Body matching only with `bodyPatterns` (see `$B/llm.md`); rec/llm stubs pin the body automatically. Unknown keys in a body pattern are rejected.
 - LLM 5xx answers are not saved; other statuses are. The prompt is biased to success — a 4xx stub means the request was genuinely broken.
-- LLM calls are serialized (one at a time, ~2–12 s each); first run of a chatty service is slow, then everything is from stubs.
-- macOS: the binary reaches cerber via public DNS fallback when Local Network permission blocks the LAN address — no action needed.
+- LLM calls take ~2–12 s each (different endpoints run in parallel); the first run of a chatty service is slow, then everything is from stubs.
+- macOS: with `CERBER_URL` on a LAN gateway, the binary falls back to public DNS when Local Network permission blocks the LAN address — no action needed.

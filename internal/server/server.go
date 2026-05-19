@@ -2,7 +2,7 @@
 //
 //  1. a stub (WireMock mapping file)            — hand-written or recorded
 //  2. record mode (Target set): proxy the real API, save the answer as a stub
-//  3. the LLM (Haiku via cerber), if on         — invented, then SAVED as a stub
+//  3. the LLM, if on         — invented, then SAVED as a stub
 //  4. an OpenAPI operation                      — example / schema data
 //  5. 404 with a JSON explanation
 //

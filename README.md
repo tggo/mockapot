@@ -9,13 +9,13 @@ Local mock server for running a service in isolation. One Go binary; each reques
 1. **Git**: `git push` to `/<owner>/<repo>.git` works out of the box (pack accepted and discarded). `-git-store` keeps pushes in bare repos under `mocks/git/` (needs `git`), so they can be cloned or inspected with `git log`; `.git` in the URL is optional, `DELETE /__admin/git` wipes them between runs.
 2. **OpenAPI**: every spec in `mocks/specs/` (OpenAPI 3 or Swagger 2). Uses the spec example, else data generated from the schema (seeded by URL, so it's stable).
 3. **OpenAPI example**: an explicit `example` in the spec beats the LLM.
-4. **LLM** (`-llm`): Claude Haiku via cerber invents the response (following the spec schema when there is one) and **saves it as a stub**, so the next identical request is instant and deterministic. Edit or delete the file to change it.
+4. **LLM** (`-llm`): an LLM (any OpenAI-compatible endpoint or Anthropic) invents the response (following the spec schema when there is one) and **saves it as a stub**, so the next identical request is instant and deterministic. Edit or delete the file to change it.
 5. Schema-generated data (LLM off), else 404 with a JSON explanation.
 
 Record mode (`-record <url>`) sits right after stubs: unknown requests go to the real API and are saved.
 
 ```sh
-make build
+go install github.com/tggo/mockapot/cmd/mockapot@latest   # or: make build → bin/mockapot
 bin/mockapot -dir mocks                                         # stubs + specs
 bin/mockapot -dir mocks -llm -llm-hint "Google Calendar API v3" # + LLM fallback
 bin/mockapot -dir mocks -record https://api.github.com          # proxy real API, save stubs
@@ -24,7 +24,7 @@ curl -X POST localhost:8080/__admin/reload                              # re-rea
 
 `-llm` needs one provider (env or a gitignored `.env`), first match wins:
 - `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL`: any OpenAI-compatible `/v1/chat/completions` (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama; the key may be empty for local servers);
-- `CERBER_URL` + `CERBER_API_KEY`: an Anthropic `/v1/messages` gateway;
+- `CERBER_URL` + `CERBER_API_KEY`: an Anthropic-compatible `/v1/messages` gateway (a LAN gateway falls back to public DNS when macOS blocks LAN access);
 - `ANTHROPIC_API_KEY` (optional `ANTHROPIC_BASE_URL`).
 
 `-model` overrides the model (Anthropic default `claude-haiku-5-5`). Different unknown endpoints are generated in parallel; identical requests wait for the first and get its saved stub.
@@ -52,4 +52,16 @@ Every request is also appended to `<dir>/requests.jsonl`; the last 500 are kept 
 
 Agent guide: `GET /llm.md` (or `/llms.md`) serves `internal/server/llms.md` with the instance's live state filled in.
 
-Agent skill: `skill/SKILL.md`, symlinked into `~/.claude/skills/mockapot/`.
+Agent skill: `skill/SKILL.md` is a Claude Code skill; symlink the folder into `~/.claude/skills/mockapot/` to use it.
+
+## Development
+
+```sh
+make test   # go test ./...
+```
+
+Requires Go 1.27+ (`git` only for `-git-store`).
+
+## License
+
+MIT, see `LICENSE`.
