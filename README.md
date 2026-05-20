@@ -24,8 +24,10 @@ curl -X POST localhost:8080/__admin/reload                              # re-rea
 
 `-llm` needs one provider (env or a gitignored `.env`), first match wins:
 - `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL`: any OpenAI-compatible `/v1/chat/completions` (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama; the key may be empty for local servers);
-- `CERBER_URL` + `CERBER_API_KEY`: an Anthropic-compatible `/v1/messages` gateway (a LAN gateway falls back to public DNS when macOS blocks LAN access);
-- `ANTHROPIC_API_KEY` (optional `ANTHROPIC_BASE_URL`).
+- `CERBER_URL` + `CERBER_API_KEY`: an Anthropic-compatible `/v1/messages` gateway such as [cerber](https://github.com/tggo/cerber) (a LAN gateway falls back to public DNS when macOS blocks LAN access);
+- `ANTHROPIC_API_KEY` (optional `ANTHROPIC_BASE_URL`): Anthropic directly, or any Anthropic-compatible proxy.
+
+No gateway is required: use a provider directly, or put [LiteLLM](https://github.com/BerriAI/litellm) in front of any model and point `LLM_BASE_URL` (OpenAI format) or `ANTHROPIC_BASE_URL` at it.
 
 `-model` overrides the model (Anthropic default `claude-haiku-5-5`). Different unknown endpoints are generated in parallel; identical requests wait for the first and get its saved stub.
 
