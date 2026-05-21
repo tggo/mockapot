@@ -34,6 +34,8 @@ mockapot -dir mocks -record https://api.example.com         # capture real API
 
 Point the service at it: base URLs → `http://localhost:8080`. Google Go clients: `option.WithEndpoint("http://localhost:8080/")` + `option.WithoutAuthentication()`. gRPC clients (Pub/Sub, Firestore) can NOT be mocked here — use the official emulators for those.
 
+Base URL not configurable, or several APIs at once: `mockapot -dir mocks -proxy`, then run the service with `HTTPS_PROXY=http://localhost:8080` and trust `mocks/ca/ca.pem` (`NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE` on Linux, `curl --cacert`). Pin stubs with `"host"`. Details: `docs/proxy-mode.md` in the repo.
+
 ## First: read the instance guide
 
 `curl -s $B/llm.md` (also `/llms.md`): the agent guide with this instance's live state filled in (base URL, mode, LLM on/off + model, loaded specs, stub count, request counts). It is the source of truth for the API below. Read it before acting.

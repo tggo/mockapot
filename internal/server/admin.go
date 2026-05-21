@@ -103,6 +103,15 @@ var uiFiles embed.FS
 func (s *Server) adminRoutes() http.Handler {
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("GET /__admin/ca.pem", func(w http.ResponseWriter, r *http.Request) {
+		if s.CA == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "proxy mode is off: start with -proxy"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-pem-file")
+		w.Header().Set("Content-Disposition", `attachment; filename="mockapot-ca.pem"`)
+		w.Write(s.CA.PEM)
+	})
 	mux.HandleFunc("GET /__admin/status", func(w http.ResponseWriter, r *http.Request) {
 		on, hint := s.Config()
 		specs := []string{}

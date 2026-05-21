@@ -29,6 +29,10 @@ Every request goes to a journal: method, URI, request and response headers and b
 
 The admin API refuses browser requests from other sites (403 on a cross-site `Origin` or `Sec-Fetch-Site`); curl and agents are not affected. Mocked responses carry `Content-Security-Policy: sandbox`, so HTML a stub serves cannot call the admin API.
 
+## Proxy mode (`-proxy`)
+
+The service under test keeps its real URLs: start it with `HTTPS_PROXY=http://<this instance>` and make it trust `GET /__admin/ca.pem` (Node: `NODE_EXTRA_CA_CERTS`, Python: `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`, Linux Go: `SSL_CERT_FILE`, curl: `--cacert`). Add `"host": "api.stripe.com"` to a stub's `request` to answer only that host; without it a stub answers every host. Journal entries carry `host`. `-record proxy` records unknown requests from their real host. Through the proxy `/__admin/` is never ours.
+
 ## Admin API
 
 All JSON. `B=[[.Base]]`

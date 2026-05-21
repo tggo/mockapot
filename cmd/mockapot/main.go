@@ -10,6 +10,7 @@ import (
 	"flag"
 	"github.com/tggo/mockapot/internal/gitrepo"
 	"github.com/tggo/mockapot/internal/preset"
+	"github.com/tggo/mockapot/internal/proxy"
 	"github.com/tggo/mockapot/internal/resource"
 	"log"
 	"net/http"
@@ -31,7 +32,8 @@ func main() {
 	useLLM := flag.Bool("llm", false, "invent unknown responses with the LLM (needs LLM_BASE_URL+LLM_API_KEY, CERBER_URL+CERBER_API_KEY or ANTHROPIC_API_KEY)")
 	model := flag.String("model", "", "LLM model (default: LLM_MODEL for OpenAI-compatible, claude-haiku-5-5 for Anthropic/cerber)")
 	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
-	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs")
+	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs; with -proxy, \"proxy\" records each request from the host it was sent to")
+	proxyMode := flag.Bool("proxy", false, "also act as an HTTP(S) proxy: clients set HTTPS_PROXY=http://<addr> and trust <dir>/ca/ca.pem (made on first use)")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
 	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
 	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~160 MB RAM after a ~650 MB load peak; answers endpoints no rule or stub covers)")
@@ -77,7 +79,18 @@ func main() {
 		}
 		log.Printf("llm: %s %s", srv.LLM.Provider, srv.LLM.Model)
 	}
-	if *record != "" {
+	if *proxyMode {
+		if srv.CA, err = proxy.LoadOrCreate(filepath.Join(*dir, "ca")); err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("proxy: on; clients need HTTPS_PROXY=http://%s and to trust %s", *addr, filepath.Join(*dir, "ca", "ca.pem"))
+	}
+	if *record == "proxy" {
+		if !*proxyMode {
+			log.Fatal("-record proxy needs -proxy")
+		}
+		srv.RecordProxied = true
+	} else if *record != "" {
 		if srv.Target, err = url.Parse(*record); err != nil {
 			log.Fatal(err)
 		}

@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,6 +45,7 @@ func (m Matcher) ok(v string) bool {
 
 type Request struct {
 	Method          string             `json:"method,omitempty"`
+	Host            string             `json:"host,omitempty"`           // proxy mode: only requests for this host ("" = any)
 	URL             string             `json:"url,omitempty"`            // path + query, exact
 	URLPath         string             `json:"urlPath,omitempty"`        // path only, exact
 	URLPattern      string             `json:"urlPattern,omitempty"`     // path + query, regex
@@ -146,6 +148,9 @@ func (s *Store) Find(r *http.Request, body []byte) *Mapping {
 
 func matches(q Request, r *http.Request, body []byte) bool {
 	if q.Method != "" && q.Method != "ANY" && !strings.EqualFold(q.Method, r.Method) {
+		return false
+	}
+	if q.Host != "" && !strings.EqualFold(q.Host, hostOf(r)) {
 		return false
 	}
 	full := r.URL.RequestURI()
@@ -327,3 +332,11 @@ func slug(s string) string {
 
 // Dir is the mocks directory (mappings/, __files/, specs/).
 func (s *Store) Dir() string { return s.dir }
+
+// hostOf is the request's host name without the port.
+func hostOf(r *http.Request) string {
+	if h, _, err := net.SplitHostPort(r.Host); err == nil {
+		return h
+	}
+	return r.Host
+}

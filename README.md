@@ -14,6 +14,8 @@ Local mock server for running a service in isolation. One Go binary; each reques
 
 Record mode (`-record <url>`) sits right after stubs: unknown requests go to the real API and are saved.
 
+Proxy mode (`-proxy`): the service keeps its real URLs and gets `HTTPS_PROXY=http://localhost:8080` plus trust in a CA mockapot makes on first start (`mocks/ca/ca.pem`, never committed). Stubs can be pinned with `"host"`; `-record proxy` records from the host each request was meant for. How to trust the CA in curl, Go, Node, Python, Java and Docker: `docs/proxy-mode.md`.
+
 ```sh
 go install github.com/tggo/mockapot/cmd/mockapot@latest   # or: make build → bin/mockapot
 bin/mockapot -dir mocks                                         # stubs + specs
@@ -43,6 +45,7 @@ Every request is also appended to `<dir>/requests.jsonl`; the last 500 are kept 
 
 | Call | What |
 |---|---|
+| `GET /__admin/ca.pem` | proxy mode: the CA certificate to trust |
 | `GET /__admin/status` | mode, counts per source, specs, LLM config |
 | `GET /__admin/requests?source=&limit=` | journal, newest first |
 | `GET /__admin/requests/{id}` | one entry with headers and bodies |

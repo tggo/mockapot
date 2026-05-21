@@ -35,17 +35,22 @@ import (
 	"github.com/tggo/mockapot/internal/journal"
 	"github.com/tggo/mockapot/internal/llm"
 	"github.com/tggo/mockapot/internal/oas"
+	"github.com/tggo/mockapot/internal/proxy"
 	"github.com/tggo/mockapot/internal/stub"
 )
 
 type Server struct {
-	Stubs   *stub.Store
-	Specs   []*oas.Spec
-	LLM     *llm.Client // nil = not configured (no key)
-	Target  *url.URL    // non-nil = record mode
-	Journal *journal.Journal
-	Res     *resource.Store // stateful collections; nil = none
-	Git     *gitrepo.Handler
+	Stubs  *stub.Store
+	Specs  []*oas.Spec
+	LLM    *llm.Client // nil = not configured (no key)
+	Target *url.URL    // non-nil = record mode
+	// CA turns on proxy mode (CONNECT + HTTPS interception); nil = off.
+	CA *proxy.CA
+	// RecordProxied: in proxy mode, record each request from the host it was sent to.
+	RecordProxied bool
+	Journal       *journal.Journal
+	Res           *resource.Store // stateful collections; nil = none
+	Git           *gitrepo.Handler
 	// MaxRequestBody caps a request body (0 = DefaultMaxRequestBody).
 	MaxRequestBody int64
 	// LogSecrets keeps Authorization, Cookie and API-key headers in the journal as sent.
@@ -78,8 +83,13 @@ type outcome struct {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") ||
-		r.URL.Path == "/llm.md" || r.URL.Path == "/llms.md" {
+	if r.Method == http.MethodConnect {
+		s.tunnel(w, r)
+		return
+	}
+	// A request through the proxy is for another host: never the admin API.
+	if !proxied(r) && (strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") ||
+		r.URL.Path == "/llm.md" || r.URL.Path == "/llms.md") {
 		// Only the API needs it: the dashboard page and llm.md are static and
 		// must open from a link on another site.
 		if strings.HasPrefix(r.URL.Path, "/__admin/") && crossSite(r) {
@@ -163,8 +173,12 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		}
 		return
 	}
-	if s.Target != nil {
-		s.record(w, r, body, out)
+	if s.Target != nil && !proxied(r) {
+		s.record(w, r, body, s.Target, out)
+		return
+	}
+	if s.RecordProxied && proxied(r) {
+		s.record(w, r, body, &url.URL{Scheme: r.URL.Scheme, Host: r.URL.Host}, out)
 		return
 	}
 	match := s.findSpec(r)
@@ -294,11 +308,13 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 }
 
 // record proxies to the real API and saves the answer as a stub.
-func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
-	out.source, out.detail = "rec", s.Target.String()
-	rp := httputil.NewSingleHostReverseProxy(s.Target)
+func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, target *url.URL, out *outcome) {
+	out.source, out.detail = "rec", target.String()
+	rp := httputil.NewSingleHostReverseProxy(target)
+	// Never through HTTPS_PROXY: that may well point back at us.
+	rp.Transport = &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second}
 	base := rp.Director
-	rp.Director = func(q *http.Request) { base(q); q.Host = s.Target.Host; q.Header.Del("Accept-Encoding") }
+	rp.Director = func(q *http.Request) { base(q); q.Host = target.Host; q.Header.Del("Accept-Encoding") }
 	rp.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
 		out.source, out.detail = "error", "proxy: "+err.Error()
 		writeJSON(w, http.StatusBadGateway, map[string]string{"mockapot": out.detail})
@@ -313,6 +329,9 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, out
 			Name:     "rec " + r.Method + " " + r.URL.RequestURI(),
 			Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI(), BodyPatterns: sameBody(body)},
 			Response: stub.Response{Status: resp.StatusCode, Headers: map[string]string{}},
+		}
+		if proxied(r) {
+			m.Request.Host = r.URL.Hostname() // several APIs share one mocks dir
 		}
 		if ct := resp.Header.Get("Content-Type"); ct != "" {
 			m.Response.Headers["Content-Type"] = ct

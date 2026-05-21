@@ -48,6 +48,9 @@ func reasons(q Request, r *http.Request, body []byte) ([]string, int) {
 	if q.Method != "" && q.Method != "ANY" && !strings.EqualFold(q.Method, r.Method) {
 		why = append(why, fmt.Sprintf("method: want %s, got %s", strings.ToUpper(q.Method), r.Method))
 	}
+	if q.Host != "" && !strings.EqualFold(q.Host, hostOf(r)) {
+		why = append(why, fmt.Sprintf("host: want %s, got %s", q.Host, hostOf(r)))
+	}
 	full := r.URL.RequestURI()
 	switch {
 	case q.URL != "" && q.URL != full:
