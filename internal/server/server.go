@@ -211,6 +211,12 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 	writeJSON(w, http.StatusNotFound, miss)
 }
 
+// ImportHAR is HAR import for the command line (-import-har).
+func (s *Server) ImportHAR(raw []byte, pinHost bool) (int, int, error) {
+	files, skipped, err := s.importHAR(raw, pinHost)
+	return len(files), len(skipped), err
+}
+
 // Config returns whether the LLM is on and its hint.
 func (s *Server) Config() (bool, string) {
 	s.cfgMu.RLock()
@@ -328,23 +334,9 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, tar
 			return err
 		}
 		resp.Body = io.NopCloser(bytes.NewReader(b))
-		m := &stub.Mapping{
-			Name:     "rec " + r.Method + " " + r.URL.RequestURI(),
-			Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI(), BodyPatterns: sameBody(body)},
-			Response: stub.Response{Status: resp.StatusCode, Headers: map[string]string{}},
-		}
+		m := exchangeStub("rec", r.Method, r.URL.RequestURI(), body, resp.StatusCode, resp.Header.Get("Content-Type"), b)
 		if proxied(r) {
 			m.Request.Host = r.URL.Hostname() // several APIs share one mocks dir
-		}
-		if ct := resp.Header.Get("Content-Type"); ct != "" {
-			m.Response.Headers["Content-Type"] = ct
-		}
-		if json.Valid(b) && strings.Contains(resp.Header.Get("Content-Type"), "json") {
-			m.Response.JSONBody = b
-		} else if !journal.IsText(b) {
-			m.Response.Base64Body = base64.StdEncoding.EncodeToString(b)
-		} else {
-			m.Response.Body = string(b)
 		}
 		path, err := s.Stubs.Save("rec", m)
 		if err != nil {
@@ -401,6 +393,29 @@ func (s *Server) maxRequestBody() int64 {
 // URL (GraphQL, search endpoints) get their own answers. JSON compares as
 // JSON (key order and spacing do not matter); other text exactly; binary and
 // empty bodies are not pinned.
+// exchangeStub turns one request and its real answer into a stub: exact
+// URL, the request body pinned, status, Content-Type and body. Record mode and
+// HAR import both use it, so a recorded and an imported call look the same.
+func exchangeStub(kind, method, uri string, reqBody []byte, status int, contentType string, respBody []byte) *stub.Mapping {
+	m := &stub.Mapping{
+		Name:     kind + " " + method + " " + uri,
+		Request:  stub.Request{Method: method, URL: uri, BodyPatterns: sameBody(reqBody)},
+		Response: stub.Response{Status: status, Headers: map[string]string{}},
+	}
+	if contentType != "" {
+		m.Response.Headers["Content-Type"] = contentType
+	}
+	switch {
+	case json.Valid(respBody) && strings.Contains(contentType, "json"):
+		m.Response.JSONBody = respBody
+	case !journal.IsText(respBody):
+		m.Response.Base64Body = base64.StdEncoding.EncodeToString(respBody)
+	default:
+		m.Response.Body = string(respBody)
+	}
+	return m
+}
+
 func sameBody(body []byte) []stub.BodyPattern {
 	if len(bytes.TrimSpace(body)) == 0 || !journal.IsText(body) {
 		return nil

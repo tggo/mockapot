@@ -34,6 +34,27 @@ func (s *Server) verifyRoutes(mux *http.ServeMux) {
 			writeJSON(w, 200, map[string]any{"requests": found})
 		}
 	})
+	mux.HandleFunc("GET /__admin/requests.har", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="mockapot.har"`)
+		writeJSON(w, 200, exportHAR(s.Journal.All()))
+	})
+	mux.HandleFunc("POST /__admin/import/har", func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxRequestBody()))
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		files, skipped, err := s.importHAR(raw, r.URL.Query().Get("host") == "true")
+		if err != nil && files == nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		res := map[string]any{"imported": len(files), "files": files, "skipped": skipped}
+		if err != nil {
+			res["error"] = err.Error()
+		}
+		writeJSON(w, 200, res)
+	})
 	mux.HandleFunc("GET /__admin/requests/unmatched", func(w http.ResponseWriter, r *http.Request) {
 		out := []*journal.Entry{}
 		for _, e := range s.Journal.All() {

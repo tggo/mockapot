@@ -33,6 +33,8 @@ func main() {
 	model := flag.String("model", "", "LLM model (default: LLM_MODEL for OpenAI-compatible, claude-haiku-5-5 for Anthropic/cerber)")
 	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
 	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs; with -proxy, \"proxy\" records each request from the host it was sent to")
+	importHAR := flag.String("import-har", "", "save one stub per call in this HAR file (Chrome DevTools, mitmproxy, Charles) before serving")
+	harHost := flag.Bool("har-host", false, "with -import-har: pin each stub to the host it was recorded from (for -proxy)")
 	proxyMode := flag.Bool("proxy", false, "also act as an HTTP(S) proxy: clients set HTTPS_PROXY=http://<addr> and trust <dir>/ca/ca.pem (made on first use)")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
 	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
@@ -105,6 +107,17 @@ func main() {
 		srv.Git.Root, _ = filepath.Abs(filepath.Join(*dir, "git"))
 	}
 	srv.Init(*useLLM, *hint)
+	if *importHAR != "" {
+		raw, err := os.ReadFile(*importHAR)
+		if err != nil {
+			log.Fatal(err)
+		}
+		n, skipped, err := srv.ImportHAR(raw, *harHost)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("har: %d stubs from %s, %d calls skipped (see POST /__admin/import/har for reasons)", n, *importHAR, skipped)
+	}
 	log.Printf("dashboard: http://localhost%s/__ui/", portOf(*addr))
 	log.Printf("mockapot on %s: %d mappings, %d specs, llm=%v, record=%q", *addr, stubs.Len(), len(srv.Specs), *useLLM, *record)
 	log.Fatal(http.ListenAndServe(*addr, srv))
