@@ -80,6 +80,10 @@ Supported matchers: `method` (or `ANY`), `url` (path+query exact), `urlPath`, `u
 
 **Capture a real API once:** `-record <base>` with real credentials in the service, exercise it, stop; the `rec-*.json` stubs replay offline. Scrub tokens/PII from recorded files before committing.
 
+## Verify what the service sent
+
+`curl -s -X POST $B/__admin/requests/count -d '{"method":"POST","urlPath":"/v1/charges"}'` → `{"count":N,"scanned":M}`; `/__admin/requests/find` returns the entries; `GET $B/__admin/requests/unmatched` lists misses. Same pattern syntax as a stub's `request`. Clear the journal before the step under test; only the last 500 requests are searched.
+
 ## Gotchas
 
 - LLM stubs match the **exact URL incl. query**; another query value = new LLM call + new file. Widen by editing the file to `urlPath` / `urlPathPattern`.

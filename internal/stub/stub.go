@@ -296,6 +296,41 @@ func (s *Store) Delete(name string) error {
 	return s.Reload()
 }
 
+// requestKeys are the exact (case-sensitive) keys of a request pattern.
+var requestKeys = map[string]bool{
+	"method": true, "host": true, "url": true, "urlPath": true, "urlPattern": true, "urlPathPattern": true,
+	"headers": true, "queryParameters": true, "bodyPatterns": true,
+}
+
+// ParseRequest reads a request pattern (the "request" part of a mapping) for
+// verification. Unknown keys are an error, compared exactly: Go's JSON would
+// read "urlpath" as urlPath, WireMock would not, and a real typo would leave
+// an empty pattern that counts every request.
+func ParseRequest(raw []byte) (Request, error) {
+	var q Request
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return q, err
+	}
+	for k := range keys {
+		if !requestKeys[k] {
+			return q, fmt.Errorf("unknown key %q", k)
+		}
+	}
+	if err := json.Unmarshal(raw, &q); err != nil {
+		return q, err
+	}
+	for _, p := range q.BodyPatterns {
+		if err := p.check(); err != nil {
+			return q, err
+		}
+	}
+	return q, nil
+}
+
+// Match reports whether r with body matches q, exactly as a stub would.
+func Match(q Request, r *http.Request, body []byte) bool { return matches(q, r, body) }
+
 // Add validates raw as one WireMock mapping and saves it under mappings/.
 func (s *Store) Add(prefix string, raw []byte) (string, error) {
 	var m Mapping

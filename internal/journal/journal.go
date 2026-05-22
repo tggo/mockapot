@@ -20,6 +20,7 @@ type Entry struct {
 	Method     string              `json:"method"`
 	URI        string              `json:"uri"`
 	Host       string              `json:"host"`
+	Proxied    string              `json:"proxied,omitempty"` // proxy mode: "https" or "http", the scheme the client asked for
 	Remote     string              `json:"remote"`
 	ReqHeaders map[string][]string `json:"reqHeaders"`
 	ReqBody    string              `json:"reqBody,omitempty"`
@@ -111,6 +112,16 @@ func (j *Journal) List(source string, limit int) []*Entry {
 	}
 	return out
 }
+
+// All returns the entries kept in memory, oldest first.
+func (j *Journal) All() []*Entry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]*Entry(nil), j.ring...)
+}
+
+// Size is how many entries are kept in memory.
+func (j *Journal) Size() int { return j.size }
 
 func (j *Journal) Get(id int64) *Entry {
 	j.mu.Lock()

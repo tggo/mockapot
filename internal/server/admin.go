@@ -68,7 +68,7 @@ func (s *Server) guide(w http.ResponseWriter, r *http.Request) {
 	}
 	var buf bytes.Buffer
 	err := llmsTmpl.Execute(&buf, map[string]any{
-		"Base": scheme + "://" + r.Host, "Mode": mode, "LLM": llm, "Specs": specs,
+		"Base": scheme + "://" + r.Host, "Mode": mode, "JournalSize": s.Journal.Size(), "LLM": llm, "Specs": specs,
 		"Stubs": s.Stubs.Len(), "Counts": cnt,
 	})
 	if err != nil {
@@ -137,6 +137,7 @@ func (s *Server) adminRoutes() http.Handler {
 		}
 		writeJSON(w, 200, s.Journal.List(r.URL.Query().Get("source"), limit))
 	})
+	s.verifyRoutes(mux)
 	mux.HandleFunc("GET /__admin/requests/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if e := s.Journal.Get(id); e != nil {

@@ -162,6 +162,7 @@ td{height:28px;padding:0 8px;border-bottom:1px solid var(--line);white-space:now
 #rows tr:hover{background:var(--sel)}
 #rows tr:hover td.uri span{transform:translateX(3px)}
 td.uri span{display:inline-block;transition:transform .12s ease-out}
+td.uri .hst{color:var(--dim);margin-right:.15em}
 #rows tr[aria-selected=true]{background:var(--sel)}
 #rows tr[aria-selected=true] td:last-child{box-shadow:inset -3px 0 0 var(--acc)}
 #rows tr:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
@@ -482,7 +483,7 @@ const srcLabel = (s) => s === "llm" ? "◆ llm" : s;
 function matches(e) {
   if (state.source && e.source !== state.source) return false;
   if (!state.q) return true;
-  return (e.method + " " + e.uri + " " + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
+  return (e.method + " " + (e.proxied ? e.host : "") + e.uri + " " + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
 }
 function row(e, isNew) {
   const st = String(e.status)[0];
@@ -491,7 +492,8 @@ function row(e, isNew) {
     el("td", {}, el("span", { class: "c c-" + e.source, text: srcLabel(e.source) })),
     el("td", { class: "tn" + (st === "4" ? " st4" : st === "5" ? " st5" : ""), text: e.status }),
     el("td", { class: "m m-" + e.method, text: e.method }),
-    el("td", { class: "uri", title: e.uri }, el("span", { text: e.uri })),
+    el("td", { class: "uri", title: (e.proxied ? e.proxied + "://" + e.host : "") + e.uri },
+      el("span", {}, e.proxied ? el("span", { class: "hst", text: e.host }) : "", e.uri)),
     el("td", { class: "ms tn" + (e.llmMs ? " slow" : ""), text: e.durationMs.toFixed(e.durationMs < 10 ? 1 : 0) }));
   const open = () => { select(e.id); if (matchMedia("(max-width:1100px)").matches) document.querySelector(".sheet").scrollIntoView({ behavior: "smooth" }); };
   tr.onclick = open;
@@ -628,8 +630,11 @@ function hexdump(b) {
 // body) is untrusted, so each goes inside '...' with embedded ' escaped.
 const sq = (v) => "'" + String(v).replaceAll("'", "'\\''") + "'";
 function curl(e) {
-  const skip = new Set(["Accept-Encoding", "Content-Length", "Connection", "User-Agent"]);
-  let c = `curl -X ${sq(e.method)} ${sq(location.origin + e.uri)}`;
+  const skip = new Set(["Accept-Encoding", "Content-Length", "Connection", "Proxy-Connection", "User-Agent"]);
+  // Through the proxy: replay it the same way, to the host it was meant for.
+  let c = e.proxied
+    ? `curl -x ${sq(location.origin)} --cacert mocks/ca/ca.pem -X ${sq(e.method)} ${sq(e.proxied + "://" + e.host + e.uri)}`
+    : `curl -X ${sq(e.method)} ${sq(location.origin + e.uri)}`;
   for (const [k, v] of Object.entries(e.reqHeaders || {})) if (!skip.has(k)) c += ` \\\n  -H ${sq(k + ": " + v.join(", "))}`;
   if (e.reqBody && e.reqBodyEnc === "base64") c = `printf '%s' ${sq(e.reqBody)} | base64 -d | ` + c + ` \\\n  --data-binary @-`;
   else if (e.reqBody) c += ` \\\n  --data ${sq(e.reqBody)}`;
@@ -687,7 +692,7 @@ async function select(id, keepScroll) {
     add("total", e.durationMs.toFixed(1) + " ms");
     add("◆ llm", e.llmMs ? e.llmMs.toFixed(0) + " ms" : "");
     add("time", new Date(e.time).toISOString());
-    add("host", e.host); add("client", e.remote);
+    add("host", e.proxied ? e.proxied + "://" + e.host + " (via proxy)" : e.host); add("client", e.remote);
     if (e.truncated) add("note", "body over 64 KB, stored truncated");
     d.append(acts, kv);
     if (e.hints && e.hints.length) d.append(hintsBlock(e.hints));
@@ -730,7 +735,7 @@ async function pin(e) {
   if (e.respBodyEnc === "base64") resp.base64Body = e.respBody;
   else try { resp.jsonBody = JSON.parse(e.respBody); } catch { resp.body = e.respBody || ""; }
   try {
-    const r = await api("/mappings", { method: "POST", body: JSON.stringify({ name: "pinned " + e.method + " " + e.uri, request: { method: e.method, url: e.uri }, response: resp }) });
+    const r = await api("/mappings", { method: "POST", body: JSON.stringify({ name: "pinned " + e.method + " " + e.uri, request: Object.assign({ method: e.method, url: e.uri }, e.proxied ? { host: e.host.replace(/:\d+$/, "") } : {}), response: resp }) });
     toast("pinned → " + r.file); loadStatus();
   } catch (err) { toast("✗ " + err.message); }
 }

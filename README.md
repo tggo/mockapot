@@ -49,6 +49,8 @@ Every request is also appended to `<dir>/requests.jsonl`; the last 500 are kept 
 | `GET /__admin/status` | mode, counts per source, specs, LLM config |
 | `GET /__admin/requests?source=&limit=` | journal, newest first |
 | `GET /__admin/requests/{id}` | one entry with headers and bodies |
+| `POST /__admin/requests/count`, `/find` | WireMock-style verification: a request pattern → count or entries (in-memory journal only) |
+| `GET /__admin/requests/unmatched` | requests nothing answered |
 | `DELETE /__admin/requests` | clear the journal |
 | `GET /__admin/events` | live SSE |
 | `GET/POST /__admin/mappings`, `DELETE /__admin/mappings/{file}` | stubs |

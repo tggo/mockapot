@@ -31,7 +31,7 @@ The admin API refuses browser requests from other sites (403 on a cross-site `Or
 
 ## Proxy mode (`-proxy`)
 
-The service under test keeps its real URLs: start it with `HTTPS_PROXY=http://<this instance>` and make it trust `GET /__admin/ca.pem` (Node: `NODE_EXTRA_CA_CERTS`, Python: `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`, Linux Go: `SSL_CERT_FILE`, curl: `--cacert`). Add `"host": "api.stripe.com"` to a stub's `request` to answer only that host; without it a stub answers every host. Journal entries carry `host`. `-record proxy` records unknown requests from their real host. Through the proxy `/__admin/` is never ours.
+The service under test keeps its real URLs: start it with `HTTPS_PROXY=http://<this instance>` and make it trust `GET /__admin/ca.pem` (Node: `NODE_EXTRA_CA_CERTS`, Python: `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`, Linux Go: `SSL_CERT_FILE`, curl: `--cacert`). Add `"host": "api.stripe.com"` to a stub's `request` to answer only that host; without it a stub answers every host. Journal entries carry `host`, and `proxied` ("https"/"http") when the request came through the proxy. `-record proxy` records unknown requests from their real host. Through the proxy `/__admin/` is never ours.
 
 ## Admin API
 
@@ -42,6 +42,9 @@ All JSON. `B=[[.Base]]`
 | `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
 | `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `state` `spec` `llm` `rec` `git` `miss` `error` |
 | `GET $B/__admin/requests/{id}` | one entry with all headers and bodies |
+| `POST $B/__admin/requests/count` | body = a request pattern (the `request` part of a stub, same matchers) → `{"count","scanned"}` |
+| `POST $B/__admin/requests/find` | same pattern → `{"requests":[...]}` oldest first |
+| `GET $B/__admin/requests/unmatched` | `{"requests":[...]}` that no source answered (`miss`) |
 | `DELETE $B/__admin/requests` | clear the in-memory journal and counters |
 | `GET $B/__admin/events` | live stream of entries (SSE: `curl -N`) |
 | `GET $B/__admin/mappings` | `[{"file","mapping"}]` in match order |
@@ -51,9 +54,20 @@ All JSON. `B=[[.Base]]`
 | `GET $B/__admin/resources` | resource rules and every item created so far |
 | `POST $B/__admin/resources` | add or replace (by `name`) a resource rule; saved to `resources.json` |
 | `DELETE $B/__admin/resources` | forget all created items (rules stay) |
+| `GET $B/__admin/ca.pem` | proxy mode: the CA certificate clients must trust (404 without `-proxy`) |
 | `PUT $B/__admin/config` | `{"llm": true/false, "hint": "Google Calendar API v3"}`; 409 if no LLM key |
 
 Admin calls, `/__ui/` and this guide are not journaled.
+
+### Verifying what the service sent
+
+```sh
+curl -s -X POST $B/__admin/requests/count -d '{"method":"POST","urlPath":"/v1/charges",
+  "bodyPatterns":[{"matchesJsonPath":{"expression":"$.amount","equalTo":"100"}}]}'
+# {"count":2,"scanned":5}
+```
+
+Only the in-memory journal is searched: the last [[.JournalSize]] requests (`scanned` says how many). Bodies over 64 KB were cut when logged, and credential headers are `[redacted]` unless the instance runs with `-log-secrets`, so match those by presence (`contains`/`matches` on the scheme), not by value. Clear the journal (`DELETE $B/__admin/requests`) before the step you want to check. Unknown keys in the pattern are a 400, never "match everything".
 
 ## Stub format (WireMock subset)
 

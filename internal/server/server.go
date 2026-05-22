@@ -133,6 +133,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Truncated:  len(body) > journal.MaxBody || rec.n > journal.MaxBody,
 		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS, Hints: out.hints,
 	}
+	if proxied(r) {
+		e.Proxied = r.URL.Scheme
+	}
 	e.ReqBody, e.ReqBodyEnc = journal.Body(body)
 	e.RespBody, e.RespBodyEnc = journal.Body(rec.body.Bytes())
 	s.Journal.Add(e)
