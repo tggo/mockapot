@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,6 +68,12 @@ type Response struct {
 	FixedDelayMilliseconds int    `json:"fixedDelayMilliseconds,omitempty"`
 	DelayDistribution      *Delay `json:"delayDistribution,omitempty"`
 	Fault                  string `json:"fault,omitempty"` // see fault.go
+
+	// ProxyBaseURL forwards a matching request to the real API (base URL +
+	// the request's path and query) and returns its answer, unsaved.
+	ProxyBaseURL                  string            `json:"proxyBaseUrl,omitempty"`
+	AdditionalProxyRequestHeaders map[string]string `json:"additionalProxyRequestHeaders,omitempty"`
+	RemoveProxyRequestHeaders     []string          `json:"removeProxyRequestHeaders,omitempty"`
 }
 
 type Mapping struct {
@@ -348,6 +355,11 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 	}
 	if err := m.Response.checkTiming(); err != nil {
 		return "", err
+	}
+	if p := m.Response.ProxyBaseURL; p != "" {
+		if u, err := url.Parse(p); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return "", fmt.Errorf("response.proxyBaseUrl: want http(s)://host[/base], got %q", p)
+		}
 	}
 	if _, err := base64.StdEncoding.DecodeString(m.Response.Base64Body); err != nil {
 		return "", fmt.Errorf("response.base64Body: %w", err)

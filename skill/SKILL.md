@@ -84,6 +84,10 @@ Supported matchers: `method` (or `ANY`), `url` (path+query exact), `urlPath`, `u
 
 `curl -s -X POST $B/__admin/requests/count -d '{"method":"POST","urlPath":"/v1/charges"}'` → `{"count":N,"scanned":M}`; `/__admin/requests/find` returns the entries; `GET $B/__admin/requests/unmatched` lists misses. Same pattern syntax as a stub's `request`. Clear the journal before the step under test; only the last 500 requests are searched.
 
+## Partial mocking
+
+A stub with `"response": {"proxyBaseUrl": "https://api.real.com"}` (low `priority` like 10, broad `urlPathPattern`) sends everything it matches to the real API, unsaved (source `proxy`); specific stubs above it are mocked. `additionalProxyRequestHeaders` injects a real token, `removeProxyRequestHeaders` drops headers.
+
 ## HAR
 
 Have traffic from a browser or mitmproxy? `mockapot -dir mocks -import-har session.har` (or `curl --data-binary @session.har $B/__admin/import/har`) makes one stub per call, like record mode; the answer lists skipped calls and why (body not saved, blocked, data: URL). `-har-host` / `?host=true` pins stubs to their host for `-proxy`. `curl $B/__admin/requests.har -o run.har` exports what the service sent.

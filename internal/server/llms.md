@@ -40,7 +40,7 @@ All JSON. `B=[[.Base]]`
 | Call | What it does |
 |---|---|
 | `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
-| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `state` `spec` `llm` `rec` `git` `miss` `error` |
+| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `proxy` `state` `spec` `llm` `rec` `git` `miss` `error` |
 | `GET $B/__admin/requests/{id}` | one entry with all headers and bodies |
 | `POST $B/__admin/requests/count` | body = a request pattern (the `request` part of a stub, same matchers) → `{"count","scanned"}` |
 | `POST $B/__admin/requests/find` | same pattern → `{"requests":[...]}` oldest first |
@@ -99,6 +99,19 @@ Only the in-memory journal is searched: the last [[.JournalSize]] requests (`sca
 - `priority`: lower wins (default 5). Not supported: WireMock scenarios (use stateful resources instead).
 - Slow and broken APIs, for timeouts and retries: `"fixedDelayMilliseconds": 1500`, `"delayDistribution": {"type": "uniform", "lower": 200, "upper": 900}` (added on top), `"fault": "CONNECTION_RESET_BY_PEER" | "EMPTY_RESPONSE" | "MALFORMED_RESPONSE_CHUNK" | "RANDOM_DATA_THEN_CLOSE"`. A delay ends early when the client gives up; a fault shows in the journal with status 0 and `detail: simulated fault: ...`.
 - Request bodies over 64 MB (`-max-body`) get 413; an upload that breaks off gets 400, never an answer built from half a body.
+
+### Partial mocking: `proxyBaseUrl`
+
+Mock a few endpoints and let the rest reach the real API: a low-priority catch-all stub forwards, specific stubs above it answer.
+
+```json
+{"priority": 10, "request": {"urlPathPattern": "/api/.*"},
+ "response": {"proxyBaseUrl": "https://api.example.com",
+   "additionalProxyRequestHeaders": {"Authorization": "Bearer <real token>"},
+   "removeProxyRequestHeaders": ["Cookie"]}}
+```
+
+The request goes to base URL + its own path and query; the answer is returned as is and **not** saved (use `-record` to save). Journal source `proxy`, `detail` = the URL called.
 
 ## Presets
 

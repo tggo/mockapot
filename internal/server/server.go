@@ -143,7 +143,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
-	if m := s.Stubs.Find(r, body); m != nil {
+	if m := s.Stubs.Find(r, body); m != nil && m.Response.ProxyBaseURL != "" {
+		out.mapping = baseName(m.File())
+		s.forward(w, r, m.Response, out)
+		return
+	} else if m != nil {
 		out.source, out.mapping = "stub", baseName(m.File())
 		if err := s.Stubs.Write(w, r, body, m); err != nil && (errors.Is(err, stub.ErrFault) || r.Context().Err() != nil) {
 			out.detail = err.Error() // a fault or a client that left: nothing more to send
@@ -321,7 +325,7 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, tar
 	out.source, out.detail = "rec", target.String()
 	rp := httputil.NewSingleHostReverseProxy(target)
 	// Never through HTTPS_PROXY: that may well point back at us.
-	rp.Transport = &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second}
+	rp.Transport = upstream
 	base := rp.Director
 	rp.Director = func(q *http.Request) { base(q); q.Host = target.Host; q.Header.Del("Accept-Encoding") }
 	rp.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -344,6 +348,42 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, tar
 		}
 		out.mapping = baseName(path)
 		return nil
+	}
+	rp.ServeHTTP(w, r)
+}
+
+// upstream reaches real APIs (record mode, proxyBaseUrl stubs). Never
+// through HTTPS_PROXY: that may well point back at us.
+var upstream = &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second}
+
+// forward answers from the real API a proxyBaseUrl stub names, without
+// saving anything: partial mocking, with specific stubs above a catch-all.
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, resp stub.Response, out *outcome) {
+	target, err := url.Parse(resp.ProxyBaseURL) // checked when added through the API; a hand-edited file may not be
+	if err != nil || target.Host == "" {
+		out.source, out.detail = "error", fmt.Sprintf("proxyBaseUrl %q: not an http(s) URL", resp.ProxyBaseURL)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"mockapot": out.detail})
+		return
+	}
+	out.source = "proxy"
+	rp := httputil.NewSingleHostReverseProxy(target)
+	rp.Transport = upstream
+	base := rp.Director
+	rp.Director = func(q *http.Request) {
+		base(q)
+		q.Host = target.Host
+		q.Header.Del("Accept-Encoding") // a readable body in the journal, as in record mode
+		for _, k := range resp.RemoveProxyRequestHeaders {
+			q.Header.Del(k)
+		}
+		for k, v := range resp.AdditionalProxyRequestHeaders {
+			q.Header.Set(k, v)
+		}
+		out.detail = q.URL.String()
+	}
+	rp.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		out.source, out.detail = "error", "proxyBaseUrl: "+err.Error()
+		writeJSON(w, http.StatusBadGateway, map[string]string{"mockapot": out.detail})
 	}
 	rp.ServeHTTP(w, r)
 }
