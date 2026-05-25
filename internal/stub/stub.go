@@ -104,6 +104,8 @@ type Mapping struct {
 	Request  Request  `json:"request"`
 	Response Response `json:"response"`
 
+	ServeEventListeners []Listener `json:"serveEventListeners,omitempty"` // webhooks, see webhook.go
+
 	file string // where it was loaded from, for logs
 }
 
@@ -268,6 +270,9 @@ func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m 
 		status = http.StatusOK
 	}
 	w.WriteHeader(status)
+	if len(body) == 0 {
+		return nil // 204, 304 and HEAD refuse even an empty Write
+	}
 	_, err := w.Write(body)
 	return err
 }
@@ -378,6 +383,11 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 	}
 	if err := m.Response.checkTiming(); err != nil {
 		return "", err
+	}
+	for _, l := range m.ServeEventListeners {
+		if err := l.check(); err != nil {
+			return "", err
+		}
 	}
 	if p := m.Response.ProxyBaseURL; p != "" {
 		if u, err := url.Parse(p); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

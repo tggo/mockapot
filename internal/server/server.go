@@ -80,6 +80,7 @@ type outcome struct {
 	source, mapping, detail string
 	llmMS                   float64
 	hints                   []journal.Hint
+	webhooks                []stub.WebhookCall // sent once this request is journaled
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +141,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.RespBody, e.RespBodyEnc = journal.Body(rec.body.Bytes())
 	s.Journal.Add(e)
 	log.Printf("%-4s %d %s %s %.0fms %s %s", e.Source, e.Status, e.Method, e.URI, e.DurationMS, e.Mapping, e.Detail)
+	if len(out.webhooks) > 0 {
+		go s.sendWebhooks(out.webhooks, out.mapping)
+	}
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
@@ -157,6 +161,11 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		} else if err != nil {
 			out.source, out.detail = "error", err.Error()
 			http.Error(w, err.Error(), 500)
+			return
+		}
+		// Rendered now, while r is valid; sent after this response.
+		if out.webhooks = m.Webhooks(r, body); len(out.webhooks) > 0 {
+			out.detail = strings.TrimPrefix(out.detail+"; ", "; ") + fmt.Sprintf("%d webhook(s) queued", len(out.webhooks))
 		}
 		return
 	}

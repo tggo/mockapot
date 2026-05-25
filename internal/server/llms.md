@@ -40,7 +40,7 @@ All JSON. `B=[[.Base]]`
 | Call | What it does |
 |---|---|
 | `GET $B/__admin/status` | mode, uptime, stub count, specs, `llm{configured,on,hint,model}`, `counts` per source |
-| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `proxy` `state` `spec` `llm` `rec` `git` `miss` `error` |
+| `GET "$B/__admin/requests?source=&limit=100"` | journal, newest first. source: `stub` `proxy` `webhook` `state` `spec` `llm` `rec` `git` `miss` `error` |
 | `GET $B/__admin/requests/{id}` | one entry with all headers and bodies |
 | `POST $B/__admin/requests/count` | body = a request pattern (the `request` part of a stub, same matchers) → `{"count","scanned"}` |
 | `POST $B/__admin/requests/find` | same pattern → `{"requests":[...]}` oldest first |
@@ -112,6 +112,22 @@ Mock a few endpoints and let the rest reach the real API: a low-priority catch-a
 ```
 
 The request goes to base URL + its own path and query; the answer is returned as is and **not** saved (use `-record` to save). Journal source `proxy`, `detail` = the URL called.
+
+### Webhooks after a response
+
+A stub can call the service back once its answer is sent (a Stripe event, a CI callback):
+
+```json
+{"request": {"method": "POST", "urlPath": "/v1/checkout/sessions"},
+ "response": {"status": 200, "jsonBody": {"id": "cs_1"}},
+ "serveEventListeners": [{"name": "webhook", "parameters": {
+   "method": "POST", "url": "http://localhost:3000/webhooks/stripe",
+   "headers": {"Stripe-Signature": "t=1,v1={{sha1 request.body}}"},
+   "jsonBody": {"type": "checkout.session.completed", "data": {"customer": "{{jsonPath request.body '$.customer'}}"}},
+   "delay": {"type": "fixed", "milliseconds": 500}}}]}
+```
+
+`url`, `headers` and `body`/`jsonBody` are always templated from the triggering request. `delay`: `{"type":"fixed","milliseconds":N}` or `{"type":"uniform","lower":N,"upper":M}`. Each call is its own journal entry, source `webhook`, after the request that caused it, with the target's status and body; a failed call has status 0 and the error in `detail`. No retries. The service must be reachable from mockapot (in Docker: `host.docker.internal`).
 
 ## Presets
 
