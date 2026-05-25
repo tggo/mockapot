@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"regexp"
 
+	"github.com/antchfx/xpath"
 	"github.com/tggo/mockapot/internal/jsonpath"
 )
 
@@ -17,10 +18,17 @@ import (
 //	{"matchesJsonPath": "$.name"}     (path selects something)
 //	{"matchesJsonPath": {"expression": "$.name", "equalTo|contains|matches": "..."}}
 //	{"graphqlOperation": "GetRepo"}   (mockapot: operationName, or the name in "query GetRepo {")
+//	{"doesNotMatch": "regex"}
+//	{"equalToXml": "<a><b>1</b></a>"}  (same elements, attributes and text; whitespace between tags ignored)
+//	{"matchesXPath": "//b"}           {"matchesXPath": {"expression": "//b/text()", "equalTo|contains|matches|doesNotMatch": "..."}}
 type BodyPattern struct {
-	EqualTo  *string `json:"equalTo,omitempty"`
-	Contains *string `json:"contains,omitempty"`
-	Matches  *string `json:"matches,omitempty"`
+	EqualTo      *string `json:"equalTo,omitempty"`
+	Contains     *string `json:"contains,omitempty"`
+	Matches      *string `json:"matches,omitempty"`
+	DoesNotMatch *string `json:"doesNotMatch,omitempty"`
+
+	EqualToXML   *string         `json:"equalToXml,omitempty"`
+	MatchesXPath json.RawMessage `json:"matchesXPath,omitempty"`
 
 	EqualToJSON         json.RawMessage `json:"equalToJson,omitempty"`
 	IgnoreExtraElements bool            `json:"ignoreExtraElements,omitempty"`
@@ -43,6 +51,26 @@ func (p BodyPattern) ok(body []byte) bool {
 		// (?s): "." also matches newlines, as in WireMock; bodies are multi-line.
 		re, err := regexp.Compile("(?s)^(?:" + *p.Matches + ")$")
 		return err == nil && re.Match(body)
+	case p.DoesNotMatch != nil:
+		re, err := regexp.Compile("(?s)^(?:" + *p.DoesNotMatch + ")$")
+		return err == nil && !re.Match(body)
+	case p.EqualToXML != nil:
+		return equalXML(*p.EqualToXML, body)
+	case len(p.MatchesXPath) > 0:
+		expr, m, err := xpathArg(p.MatchesXPath)
+		if err != nil {
+			return false
+		}
+		vals, ok := xpathFind(body, expr)
+		if !ok {
+			return false
+		}
+		for _, v := range vals {
+			if m == nil || m.ok(v) {
+				return true
+			}
+		}
+		return false
 	case p.EqualTo != nil || p.Contains != nil:
 		return Matcher{EqualTo: p.EqualTo, Contains: p.Contains}.ok(string(body))
 	case len(p.EqualToJSON) > 0:
@@ -78,6 +106,7 @@ func (p BodyPattern) ok(body []byte) bool {
 var patternKeys = map[string]bool{
 	"equalTo": true, "contains": true, "matches": true, "equalToJson": true,
 	"ignoreExtraElements": true, "ignoreArrayOrder": true, "matchesJsonPath": true, "graphqlOperation": true,
+	"doesNotMatch": true, "equalToXml": true, "matchesXPath": true,
 }
 
 // UnmarshalJSON rejects unknown keys (a typo such as "equalsToJson", or a
@@ -90,7 +119,7 @@ func (p *BodyPattern) UnmarshalJSON(b []byte) error {
 	}
 	for k := range keys {
 		if !patternKeys[k] {
-			return fmt.Errorf("bodyPatterns: unknown key %q (supported: equalTo, contains, matches, equalToJson, matchesJsonPath, graphqlOperation)", k)
+			return fmt.Errorf("bodyPatterns: unknown key %q (supported: equalTo, contains, matches, doesNotMatch, equalToJson, matchesJsonPath, equalToXml, matchesXPath, graphqlOperation)", k)
 		}
 	}
 	type plain BodyPattern
@@ -101,8 +130,9 @@ func (p *BodyPattern) UnmarshalJSON(b []byte) error {
 // that is not exactly one kind.
 func (p BodyPattern) check() error {
 	kinds := 0
-	for _, set := range []bool{p.EqualTo != nil, p.Contains != nil, p.Matches != nil,
-		len(p.EqualToJSON) > 0, len(p.MatchesJSONPath) > 0, p.GraphqlOperation != nil} {
+	for _, set := range []bool{p.EqualTo != nil, p.Contains != nil, p.Matches != nil, p.DoesNotMatch != nil,
+		len(p.EqualToJSON) > 0, len(p.MatchesJSONPath) > 0, p.GraphqlOperation != nil,
+		p.EqualToXML != nil, len(p.MatchesXPath) > 0} {
 		if set {
 			kinds++
 		}
@@ -113,6 +143,28 @@ func (p BodyPattern) check() error {
 	if p.Matches != nil {
 		if _, err := regexp.Compile(*p.Matches); err != nil {
 			return fmt.Errorf("bodyPatterns matches: %w", err)
+		}
+	}
+	if p.DoesNotMatch != nil {
+		if _, err := regexp.Compile(*p.DoesNotMatch); err != nil {
+			return fmt.Errorf("bodyPatterns doesNotMatch: %w", err)
+		}
+	}
+	if p.EqualToXML != nil {
+		if _, err := parseXML([]byte(*p.EqualToXML)); err != nil {
+			return fmt.Errorf("bodyPatterns equalToXml: %w", err)
+		}
+	}
+	if len(p.MatchesXPath) > 0 {
+		expr, m, err := xpathArg(p.MatchesXPath)
+		if err != nil {
+			return err
+		}
+		if _, err := xpath.Compile(expr); err != nil {
+			return fmt.Errorf("bodyPatterns matchesXPath: %w", err)
+		}
+		if err := m.checkRegex(); err != nil {
+			return fmt.Errorf("matchesXPath: %w", err)
 		}
 	}
 	if len(p.EqualToJSON) > 0 {
@@ -132,6 +184,9 @@ func (p BodyPattern) check() error {
 			if _, err := regexp.Compile(*m.Matches); err != nil {
 				return fmt.Errorf("matchesJsonPath matches: %w", err)
 			}
+		}
+		if err := m.checkRegex(); err != nil {
+			return fmt.Errorf("matchesJsonPath: %w", err)
 		}
 	}
 	return nil
@@ -161,7 +216,7 @@ func jsonPathArg(raw json.RawMessage) (string, *Matcher, error) {
 	if err := json.Unmarshal(raw, &o); err != nil || o.Expression == "" {
 		return "", nil, fmt.Errorf("matchesJsonPath: want \"$.path\" or {\"expression\": \"$.path\", \"equalTo\": ...}")
 	}
-	if o.EqualTo == nil && o.Contains == nil && o.Matches == nil {
+	if o.EqualTo == nil && o.Contains == nil && o.Matches == nil && o.DoesNotMatch == nil {
 		return o.Expression, nil, nil
 	}
 	return o.Expression, &o.Matcher, nil

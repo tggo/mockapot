@@ -23,12 +23,14 @@ import (
 	"sync"
 )
 
-// Matcher is a WireMock value matcher. Only equalTo, contains and matches are
-// supported.
+// Matcher is a WireMock value matcher: equalTo, contains, matches,
+// doesNotMatch, or (headers and query only) absent.
 type Matcher struct {
-	EqualTo  *string `json:"equalTo,omitempty"`
-	Contains *string `json:"contains,omitempty"`
-	Matches  *string `json:"matches,omitempty"`
+	EqualTo      *string `json:"equalTo,omitempty"`
+	Contains     *string `json:"contains,omitempty"`
+	Matches      *string `json:"matches,omitempty"`
+	DoesNotMatch *string `json:"doesNotMatch,omitempty"`
+	Absent       bool    `json:"absent,omitempty"`
 }
 
 func (m Matcher) ok(v string) bool {
@@ -38,10 +40,29 @@ func (m Matcher) ok(v string) bool {
 	case m.Contains != nil:
 		return strings.Contains(v, *m.Contains)
 	case m.Matches != nil:
-		re, err := regexp.Compile("^(?:" + *m.Matches + ")$")
-		return err == nil && re.MatchString(v)
+		return fullMatch(*m.Matches, v)
+	case m.DoesNotMatch != nil:
+		return !fullMatch(*m.DoesNotMatch, v)
 	}
 	return true
+}
+
+// okValue checks a header or query value that may be missing. absent wants
+// it missing; doesNotMatch wants it present (as in WireMock: a missing header
+// is not "a value that does not match"); the others see a missing value as "".
+func (m Matcher) okValue(v string, present bool) bool {
+	switch {
+	case m.Absent:
+		return !present
+	case m.DoesNotMatch != nil && !present:
+		return false
+	}
+	return m.ok(v)
+}
+
+func fullMatch(expr, v string) bool {
+	re, err := regexp.Compile("^(?:" + expr + ")$")
+	return err == nil && re.MatchString(v)
 }
 
 type Request struct {
@@ -172,12 +193,14 @@ func matches(q Request, r *http.Request, body []byte) bool {
 		return false
 	}
 	for k, m := range q.Headers {
-		if !m.ok(r.Header.Get(k)) {
+		_, present := r.Header[http.CanonicalHeaderKey(k)]
+		if !m.okValue(r.Header.Get(k), present) {
 			return false
 		}
 	}
 	for k, m := range q.QueryParameters {
-		if !r.URL.Query().Has(k) || !m.ok(r.URL.Query().Get(k)) {
+		present := r.URL.Query().Has(k)
+		if !present && !m.Absent || !m.okValue(r.URL.Query().Get(k), present) {
 			return false
 		}
 	}

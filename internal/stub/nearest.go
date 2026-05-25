@@ -68,8 +68,11 @@ func reasons(q Request, r *http.Request, body []byte) ([]string, int) {
 	}
 	for _, k := range sortedKeys(q.Headers) {
 		m := q.Headers[k]
-		if v := r.Header.Get(k); !m.ok(v) {
-			if v == "" {
+		_, present := r.Header[http.CanonicalHeaderKey(k)]
+		if v := r.Header.Get(k); !m.okValue(v, present) {
+			if m.Absent {
+				why = append(why, "header "+k+": want absent, is present")
+			} else if !present {
 				why = append(why, "header "+k+": missing")
 			} else if journal.SecretHeader(k) {
 				why = append(why, "header "+k+": value does not match (credential, not shown)")
@@ -80,7 +83,11 @@ func reasons(q Request, r *http.Request, body []byte) ([]string, int) {
 	}
 	for _, k := range sortedKeys(q.QueryParameters) {
 		m := q.QueryParameters[k]
-		if !r.URL.Query().Has(k) {
+		if m.Absent {
+			if r.URL.Query().Has(k) {
+				why = append(why, "query "+k+": want absent, is present")
+			}
+		} else if !r.URL.Query().Has(k) {
 			why = append(why, "query "+k+": missing")
 		} else if v := r.URL.Query().Get(k); !m.ok(v) {
 			why = append(why, "query "+k+": "+m.describe()+", got "+clipStr(v))
@@ -102,6 +109,10 @@ func (m Matcher) describe() string {
 		return "want contains " + clipStr(*m.Contains)
 	case m.Matches != nil:
 		return "want matches " + clipStr(*m.Matches)
+	case m.DoesNotMatch != nil:
+		return "want doesNotMatch " + clipStr(*m.DoesNotMatch)
+	case m.Absent:
+		return "want absent"
 	}
 	return "any"
 }
@@ -118,8 +129,12 @@ func (p BodyPattern) describe(body []byte) string {
 		return "want equalToJson " + clipStr(string(p.EqualToJSON))
 	case len(p.MatchesJSONPath) > 0:
 		return "want matchesJsonPath " + clipStr(string(p.MatchesJSONPath))
+	case p.EqualToXML != nil:
+		return "want equalToXml " + clipStr(*p.EqualToXML)
+	case len(p.MatchesXPath) > 0:
+		return "want matchesXPath " + clipStr(string(p.MatchesXPath))
 	}
-	return Matcher{EqualTo: p.EqualTo, Contains: p.Contains, Matches: p.Matches}.describe() + " on the raw body"
+	return Matcher{EqualTo: p.EqualTo, Contains: p.Contains, Matches: p.Matches, DoesNotMatch: p.DoesNotMatch}.describe() + " on the raw body"
 }
 
 func methodOf(q Request) string {
