@@ -24,7 +24,7 @@
   --acc:#7fb800; --acc-text:#456500; --sel:#eef7d6;
   --ai:#6d4ee0; --ai-text:#5536c8; --ai-bg:#ece7ff;
   --red:#d62f43; --red-ink:#fff; --amber:#c98a00; --amber-text:#7a5a00; --green:#1e9e57;
-  --h-gray:#e4e7ea; --h-blue:#dbe9ff; --h-blue-t:#1d4f9c; --h-yel:#fff1b8; --h-yel-t:#7a5a00; --h-grn:#dcf3e6; --h-grn-t:#1f6b43; --h-pink:#fde4ef; --h-pink-t:#8a2456; --h-cyn:#d3f0f3; --h-cyn-t:#0b5560;
+  --h-gray:#e4e7ea; --h-blue:#dbe9ff; --h-blue-t:#1d4f9c; --h-yel:#fff1b8; --h-yel-t:#7a5a00; --h-grn:#dcf3e6; --h-grn-t:#1f6b43; --h-pink:#fde4ef; --h-pink-t:#8a2456; --h-cyn:#d3f0f3; --h-cyn-t:#0b5560; --h-org:#ffe0c7; --h-org-t:#8a3200;
   --well:#f6f7f4;
   --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   color-scheme:light;
@@ -35,7 +35,7 @@ html.dark{
   --acc:#b6e635; --acc-text:#b6e635; --sel:#171d0c;
   --ai:#a48dff; --ai-text:#b3a0ff; --ai-bg:#1b1630;
   --red:#ff5d6c; --red-ink:#1d0306; --amber:#f0b429; --amber-text:#f0b429; --green:#3ddc84;
-  --h-gray:#20252b; --h-blue:#13243d; --h-blue-t:#8fb8ff; --h-yel:#2b2309; --h-yel-t:#f0c95a; --h-grn:#10291d; --h-grn-t:#7fd6a4; --h-pink:#2e1220; --h-pink-t:#f2a1c6; --h-cyn:#0c2a30; --h-cyn-t:#6fd3e0;
+  --h-gray:#20252b; --h-blue:#13243d; --h-blue-t:#8fb8ff; --h-yel:#2b2309; --h-yel-t:#f0c95a; --h-grn:#10291d; --h-grn-t:#7fd6a4; --h-pink:#2e1220; --h-pink-t:#f2a1c6; --h-cyn:#0c2a30; --h-cyn-t:#6fd3e0; --h-org:#33190a; --h-org-t:#f5a56a;
   --well:#080a0c;
   color-scheme:dark;
 }
@@ -90,6 +90,7 @@ textarea.in{height:auto;padding:6px 8px;resize:vertical;width:100%;min-height:15
 .c-spec{background:var(--h-blue);color:var(--h-blue-t)}
 .c-rec{background:var(--h-yel);color:var(--h-yel-t)}
 .c-proxy{background:var(--h-cyn);color:var(--h-cyn-t)}
+.c-webhook{background:var(--h-org);color:var(--h-org-t)}
 .c-git{background:var(--h-grn);color:var(--h-grn-t)}
 .c-state{background:var(--h-pink);color:var(--h-pink-t)}
 .c-llm{background:var(--ai-bg);color:var(--ai-text)}
@@ -159,11 +160,12 @@ th{position:sticky;top:0;z-index:1;background:var(--panel-main);text-align:left;
 td{height:28px;padding:0 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 #rows tr{cursor:pointer}
 #rows tr td:first-child{box-shadow:inset 3px 0 0 var(--rail,transparent)}
-#rows tr.r-llm{--rail:var(--ai)} #rows tr.r-rec{--rail:var(--amber)} #rows tr.r-miss,#rows tr.r-error{--rail:var(--red)}
+#rows tr.r-llm{--rail:var(--ai)} #rows tr.r-rec{--rail:var(--amber)} #rows tr.r-miss,#rows tr.r-error,#rows tr.nores{--rail:var(--red)}
 #rows tr:hover{background:var(--sel)}
 #rows tr:hover td.uri span{transform:translateX(3px)}
 td.uri span{display:inline-block;transition:transform .12s ease-out}
 td.uri .hst{color:var(--dim);margin-right:.15em}
+td.uri .hst+.hst{margin-left:.3em}
 #rows tr[aria-selected=true]{background:var(--sel)}
 #rows tr[aria-selected=true] td:last-child{box-shadow:inset -3px 0 0 var(--acc)}
 #rows tr:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
@@ -253,6 +255,9 @@ kbd{font:inherit;font-size:10.5px}
 #llmMobile{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
+@media (max-width:1240px){
+  .cell{padding:6px 10px;min-width:0}
+}
 @media (max-width:1100px){
   /* one column, the page scrolls; each panel gets a real height instead of
      being squeezed to a sliver by the fixed-height app grid */
@@ -262,6 +267,13 @@ kbd{font:inherit;font-size:10.5px}
   .sheet{min-height:60vh}
   pre.code{max-height:70vh}
   .status{position:sticky;bottom:0;z-index:2;height:26px}
+  /* 11 cells (+ sparkline) overflow a row below ~1200px: use the grid from here down */
+  .strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+  .cell{min-width:0;border-bottom:1px solid var(--line)}
+  .cell:nth-child(6n){border-right:0}
+  .cell:nth-child(n+7){border-bottom:0}
+  .cell[data-src=error]{grid-column:span 2;border-right:0}
+  .hbw{display:none}
   .llmctl{display:none}
   #llmMobile{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
   #llmMobile .in{flex:1;min-width:0;max-width:360px}
@@ -272,11 +284,13 @@ kbd{font:inherit;font-size:10.5px}
   .top{flex-wrap:wrap;padding:6px 10px;gap:8px}
   .tele{margin-left:0;flex-wrap:wrap;gap:10px}
   .status{display:none}
-  /* 10 cells do not fit one row: 5x2 grid so miss/error stay visible without scrolling */
-  .strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:10px 10px 0}
-  .cell{min-width:0;padding:6px 6px;border-bottom:1px solid var(--line)}
-  .cell:nth-child(5n){border-right:0}
-  .cell:nth-child(n+6){border-bottom:0}
+  /* 11 cells do not fit one row: 6+5 grid (error spans two) so miss/error stay visible without scrolling */
+  .strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:10px 10px 0}
+  .cell{min-width:0;padding:6px 4px;border-bottom:1px solid var(--line)}
+  .cell:nth-child(6n){border-right:0}
+  .cell:nth-child(n+7){border-bottom:0}
+  .cell[data-src=error]{grid-column:span 2;border-right:0}
+  .cell .k{letter-spacing:.02em}
   .hbw{display:none}
   main{padding:10px;gap:10px}
   .b,.sw,.stab,.in{min-height:44px} .in,textarea.in{font-size:16px}
@@ -317,6 +331,7 @@ kbd{font:inherit;font-size:10.5px}
     <button class="cell ai" data-src="llm"><span class="k"><span class="c c-llm">◆ llm</span></span><span class="n" id="c-llm">0</span></button>
     <button class="cell" data-src="rec"><span class="k"><span class="c c-rec">rec</span></span><span class="n" id="c-rec">0</span></button>
     <button class="cell" data-src="proxy"><span class="k"><span class="c c-proxy">proxy</span></span><span class="n" id="c-proxy">0</span></button>
+    <button class="cell" data-src="webhook"><span class="k"><span class="c c-webhook">webhook</span></span><span class="n" id="c-webhook">0</span></button>
     <button class="cell" data-src="state"><span class="k"><span class="c c-state">state</span></span><span class="n" id="c-state">0</span></button>
     <button class="cell" data-src="git"><span class="k"><span class="c c-git">git</span></span><span class="n" id="c-git">0</span></button>
     <button class="cell" data-src="miss"><span class="k">miss</span><span class="n" id="c-miss">0</span></button>
@@ -431,7 +446,7 @@ const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.
 
 const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [], tab: "meta", view: "log" };
 const MAX = 500;
-const SOURCES = ["stub", "state", "spec", "llm", "rec", "proxy", "git", "miss", "error"];
+const SOURCES = ["stub", "state", "spec", "llm", "rec", "proxy", "webhook", "git", "miss", "error"];
 $("selfUrl").textContent = location.origin;
 
 /* ---------- theme ---------- */
@@ -485,17 +500,26 @@ const srcLabel = (s) => s === "llm" ? "◆ llm" : s;
 function matches(e) {
   if (state.source && e.source !== state.source) return false;
   if (!state.q) return true;
-  return (e.method + " " + (e.proxied ? e.host : "") + e.uri + " " + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
+  return (e.method + " " + (e.proxied ? e.host : "") + e.uri + " " + (noAnswer(e) ? "fail " : "") + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
 }
+// A webhook's uri is the full target URL: show host dimmed and the path after it, like proxied rows.
+function target(e) {
+  if (e.source === "webhook") {
+    try { const u = new URL(e.uri); return { host: u.host, path: u.pathname + u.search + u.hash, title: e.uri }; } catch { /* not a URL: show as is */ }
+  }
+  return { host: e.proxied ? e.host : "", path: e.uri, title: (e.proxied ? e.proxied + "://" + e.host : "") + e.uri };
+}
+// status 0 = no HTTP answer at all (webhook could not reach its target)
+const noAnswer = (e) => e.status === 0;
 function row(e, isNew) {
-  const st = String(e.status)[0];
-  const tr = el("tr", { "data-id": e.id, tabindex: "0", "aria-selected": String(state.selected === e.id), class: "r-" + e.source + (isNew ? " new" : "") },
+  const st = String(e.status)[0], tg = target(e);
+  const tr = el("tr", { "data-id": e.id, tabindex: "0", "aria-selected": String(state.selected === e.id), class: "r-" + e.source + (noAnswer(e) ? " nores" : "") + (isNew ? " new" : "") },
     el("td", { class: "t tn", text: time(e.time) }),
     el("td", {}, el("span", { class: "c c-" + e.source, text: srcLabel(e.source) })),
-    el("td", { class: "tn" + (st === "4" ? " st4" : st === "5" ? " st5" : ""), text: e.status }),
+    el("td", { class: "tn" + (st === "4" ? " st4" : st === "5" || noAnswer(e) ? " st5" : ""), text: noAnswer(e) ? "fail" : e.status, title: noAnswer(e) ? (e.detail || "no response") : "" }),
     el("td", { class: "m m-" + e.method, text: e.method }),
-    el("td", { class: "uri", title: (e.proxied ? e.proxied + "://" + e.host : "") + e.uri },
-      el("span", {}, e.proxied ? el("span", { class: "hst", text: e.host }) : "", e.uri)),
+    el("td", { class: "uri", title: tg.title },
+      el("span", {}, e.source === "webhook" ? el("span", { class: "hst", text: "→", "aria-label": "webhook to" }) : "", tg.host ? el("span", { class: "hst", text: tg.host }) : "", tg.path)),
     el("td", { class: "ms tn" + (e.llmMs ? " slow" : ""), text: e.durationMs.toFixed(e.durationMs < 10 ? 1 : 0) }));
   const open = () => { select(e.id); if (matchMedia("(max-width:1100px)").matches) document.querySelector(".sheet").scrollIntoView({ behavior: "smooth" }); };
   tr.onclick = open;
@@ -519,6 +543,7 @@ function heartbeat() {
     const e = last[i - (24 - last.length)];
     let cls = "";
     if (e) cls = e.source === "miss" || e.source === "error" || e.status >= 500 ? "x" : e.status >= 400 ? "w" : e.source === "llm" ? "ai" : "ok";
+    if (e && noAnswer(e)) cls = "x";
     hb.append(el("i", { class: cls, title: e ? e.method + " " + e.uri + " · " + e.status : "" }));
   }
 }
@@ -634,7 +659,10 @@ const sq = (v) => "'" + String(v).replaceAll("'", "'\\''") + "'";
 function curl(e) {
   const skip = new Set(["Accept-Encoding", "Content-Length", "Connection", "Proxy-Connection", "User-Agent"]);
   // Through the proxy: replay it the same way, to the host it was meant for.
-  let c = e.proxied
+  // Webhook: mockapot was the client, so replay the call to its target URL (uri is already the full URL).
+  let c = e.source === "webhook"
+    ? `curl -X ${sq(e.method)} ${sq(e.uri)}`
+    : e.proxied
     ? `curl -x ${sq(location.origin)} --cacert mocks/ca/ca.pem -X ${sq(e.method)} ${sq(e.proxied + "://" + e.host + e.uri)}`
     : `curl -X ${sq(e.method)} ${sq(location.origin + e.uri)}`;
   for (const [k, v] of Object.entries(e.reqHeaders || {})) if (!skip.has(k)) c += ` \\\n  -H ${sq(k + ": " + v.join(", "))}`;
@@ -660,14 +688,18 @@ async function select(id, keepScroll) {
   $("selInfo").textContent = "#" + e.id;
   const ct = ((e.respHeaders || {})["Content-Type"] || [""])[0];
   const ai = e.source === "llm";
+  // Webhook = mockapot is the client: "request" is what it sent, "response" is what the target answered.
+  const wh = e.source === "webhook", stTxt = noAnswer(e) ? "no response" : String(e.status);
+  const L = wh ? { req: "sent", resp: "target answered", rtab: "sent", otab: "answered" } : { req: "request", resp: "response", rtab: "request", otab: "response" };
+  for (const [t, txt] of [["req", L.rtab], ["resp", L.otab]]) document.querySelector('.stab[data-tab="' + t + '"]').lastChild.textContent = txt;
 
   if (state.tab === "meta") {
     const acts = el("div", { class: "acts" });
     const bCurl = el("button", { class: "b", text: "copy curl", title: "credential headers are copied as [redacted] unless mockapot runs with -log-secrets" });
     bCurl.onclick = () => navigator.clipboard.writeText(curl(e)).then(() => toast("curl copied"));
     acts.append(bCurl);
-    // Only sources that already live in a stub/state are excluded; proxy is a real upstream answer, so it can be pinned.
-    if (!["stub", "llm", "rec", "git", "state"].includes(e.source) && e.status) {
+    // Only sources that already live in a stub/state are excluded (webhook is an outgoing call, not a request to pin); proxy is a real upstream answer, so it can be pinned.
+    if (!["stub", "llm", "rec", "git", "state", "webhook"].includes(e.source) && e.status) {
       const bPin = el("button", { class: "b b-pri", text: "pin as stub", title: "freeze this exact response into a stub file" });
       if (e.respSize > 65536) {
         // The journal keeps only the first 64 KB: a pinned stub would be cut JSON or half a file.
@@ -689,32 +721,32 @@ async function select(id, keepScroll) {
     const kv = el("dl", { class: "kv tn" });
     const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; const dd = el("dd", { class: cls || "" }); typeof v === "string" || typeof v === "number" ? dd.textContent = v : dd.append(v); kv.append(el("dt", { text: k }), dd); };
     add("source", el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }));
-    add(e.source === "state" ? "rule" : e.source === "proxy" ? "proxy stub" : "stub file", e.mapping);
-    add(e.source === "proxy" ? "upstream" : "detail", e.detail, e.source === "error" || /failed/.test(e.detail || "") ? "err" : "");
-    add("status", e.status);
+    add(e.source === "state" ? "rule" : e.source === "proxy" ? "proxy stub" : wh ? "fired by stub" : "stub file", e.mapping);
+    add(e.source === "proxy" ? "upstream" : "detail", e.detail, e.source === "error" || noAnswer(e) || /failed/.test(e.detail || "") ? "err" : "");
+    add("status", noAnswer(e) ? "no response (target unreachable)" : e.status, noAnswer(e) ? "err" : "");
     add("total", e.durationMs.toFixed(1) + " ms");
     add("◆ llm", e.llmMs ? e.llmMs.toFixed(0) + " ms" : "");
     add("time", new Date(e.time).toISOString());
-    add("host", e.proxied ? e.proxied + "://" + e.host + " (via proxy)" : e.host); add("client", e.remote);
+    add(wh ? "target" : "host", e.proxied ? e.proxied + "://" + e.host + " (via proxy)" : e.host); add(wh ? "sent by" : "client", e.remote);
     if (e.truncated) add("note", "body over 64 KB, stored truncated");
     d.append(acts, kv);
     if (e.hints && e.hints.length) d.append(hintsBlock(e.hints));
     d.append(
       el("div", { class: "xb" + (ai ? " ai" : "") },
-        el("div", { class: "xl", text: "request" }),
+        el("div", { class: "xl", text: L.req }),
         el("div", { class: "xv" }, el("span", { class: "inv", text: e.method }), " ", el("b", { text: e.uri })),
-        el("div", { class: "xl", text: "response" }),
-        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody, e.respSize), e.durationMs.toFixed(0) + " ms", ct].filter(Boolean).join(" · ") }))));
+        el("div", { class: "xl", text: L.resp }),
+        el("div", { class: "xv tn" }, el("span", { class: "inv", text: stTxt }), " ", el("span", { class: "note", text: [size(e.respBody, e.respSize), e.durationMs.toFixed(0) + " ms", ct].filter(Boolean).join(" · ") }))));
   } else if (state.tab === "req") {
     d.append(
-      el("div", { class: "xb" }, el("div", { class: "xl", text: "request" }),
+      el("div", { class: "xb" }, el("div", { class: "xl", text: L.req }),
         el("div", { class: "xv" }, el("span", { class: "inv", text: e.method }), " ", el("b", { text: e.uri })),
         el("div", { class: "xl", text: "headers · " + Object.keys(e.reqHeaders || {}).length }), headerTable(e.reqHeaders)),
       bodyBlock("body", e.reqBody, false, e.reqBodyEnc, e.reqSize));
   } else {
     d.append(
-      el("div", { class: "xb" + (ai ? " ai" : "") }, el("div", { class: "xl", text: "response" + (ai ? " · ◆ generated" : "") }),
-        el("div", { class: "xv tn" }, el("span", { class: "inv", text: String(e.status) }), " ", el("span", { class: "note", text: [size(e.respBody, e.respSize), ct].filter(Boolean).join(" · ") })),
+      el("div", { class: "xb" + (ai ? " ai" : "") }, el("div", { class: "xl", text: L.resp + (ai ? " · ◆ generated" : "") }),
+        el("div", { class: "xv tn" }, el("span", { class: "inv", text: stTxt }), " ", el("span", { class: "note", text: [size(e.respBody, e.respSize), ct].filter(Boolean).join(" · ") })),
         el("div", { class: "xl", text: "headers · " + Object.keys(e.respHeaders || {}).length }), headerTable(e.respHeaders)),
       bodyBlock("body", e.respBody, ai, e.respBodyEnc, e.respSize));
   }
