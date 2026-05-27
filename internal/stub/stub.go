@@ -90,6 +90,12 @@ type Response struct {
 	DelayDistribution      *Delay `json:"delayDistribution,omitempty"`
 	Fault                  string `json:"fault,omitempty"` // see fault.go
 
+	// Prompt makes the LLM write every answer from this text, the request and
+	// the recent requests of the stub's group (see Mapping.Group). Nothing is
+	// saved. Cache: the same history + request gets the same answer.
+	Prompt string `json:"prompt,omitempty"`
+	Cache  bool   `json:"cache,omitempty"`
+
 	// ProxyBaseURL forwards a matching request to the real API (base URL +
 	// the request's path and query) and returns its answer, unsaved.
 	ProxyBaseURL                  string            `json:"proxyBaseUrl,omitempty"`
@@ -105,6 +111,10 @@ type Mapping struct {
 	Response Response `json:"response"`
 
 	ServeEventListeners []Listener `json:"serveEventListeners,omitempty"` // webhooks, see webhook.go
+
+	// Group ties stubs together for prompt stubs: a prompt stub sees the
+	// recent requests answered by any stub of its group ("" = only itself).
+	Group string `json:"group,omitempty"`
 
 	file string // where it was loaded from, for logs
 }
@@ -303,6 +313,23 @@ func (s *Store) Save(prefix string, m *Mapping) (string, error) {
 
 func (m *Mapping) File() string { return m.file }
 
+// GroupFiles returns the file names (as journaled) of the stubs in m's
+// group, m's own included.
+func (s *Store) GroupFiles(m *Mapping) map[string]bool {
+	out := map[string]bool{filepath.Base(m.file): true}
+	if m.Group == "" {
+		return out
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, o := range s.all {
+		if o.Group == m.Group {
+			out[filepath.Base(o.file)] = true
+		}
+	}
+	return out
+}
+
 // Info is a mapping as the admin API lists it.
 type Info struct {
 	File    string   `json:"file"` // name under mappings/, the id for Delete
@@ -388,6 +415,9 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 		if err := l.check(); err != nil {
 			return "", err
 		}
+	}
+	if r := m.Response; r.Prompt != "" && (r.Body != "" || len(r.JSONBody) > 0 || r.Base64Body != "" || r.BodyFileName != "" || r.ProxyBaseURL != "") {
+		return "", fmt.Errorf("response.prompt replaces the body: drop body/jsonBody/base64Body/bodyFileName/proxyBaseUrl")
 	}
 	if p := m.Response.ProxyBaseURL; p != "" {
 		if u, err := url.Parse(p); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

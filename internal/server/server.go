@@ -147,7 +147,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
-	if m := s.Stubs.Find(r, body); m != nil && m.Response.ProxyBaseURL != "" {
+	if m := s.Stubs.Find(r, body); m != nil && m.Response.Prompt != "" {
+		s.fromPrompt(w, r, body, m, out)
+		return
+	} else if m != nil && m.Response.ProxyBaseURL != "" {
 		out.mapping = baseName(m.File())
 		s.forward(w, r, m.Response, out)
 		return

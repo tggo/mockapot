@@ -71,6 +71,63 @@ Rules:
 - If a status is given, use exactly that status.
 - Writes (POST/PUT/PATCH) echo the sent fields back with server fields added (id, createdAt). DELETE → 204 with body null.`
 
+// Exchange is one earlier request and its answer, for prompt stubs.
+type Exchange struct {
+	Time              string // RFC 3339, UTC
+	Method, URI, Body string
+	Status            int
+	Response          string
+}
+
+// PromptInput is a prompt stub's request: the author's description of the
+// endpoint, what came before, and the request to answer now.
+type PromptInput struct {
+	Prompt  string
+	Now     string     // RFC 3339, UTC: the time of the current request
+	History []Exchange // oldest first
+	Input
+}
+
+const promptSystem = `You are one endpoint of a mock HTTP API used in tests. The test author described how it behaves.
+Answer the CURRENT request the way that description says, given the earlier requests and answers (they are the state: what was created, approved, deleted...).
+Rules:
+- Reply with ONE JSON object and nothing else: {"status": <int>, "headers": {..}, "body": <any JSON>}.
+- Follow the description exactly, including statuses and field names it gives. Keep ids and values consistent with earlier answers.
+- When the description does not cover something, answer as a real, well-designed API would.`
+
+// RespondPrompt answers a prompt stub.
+func (c *Client) RespondPrompt(ctx context.Context, in PromptInput) (*Output, error) {
+	var user strings.Builder
+	fmt.Fprintf(&user, "Endpoint description:\n%s\n", in.Prompt)
+	if in.Hint != "" {
+		fmt.Fprintf(&user, "\nAbout this API: %s\n", in.Hint)
+	}
+	if len(in.History) == 0 {
+		user.WriteString("\nEarlier requests: none.\n")
+	} else {
+		user.WriteString("\nEarlier requests, oldest first:\n")
+		for i, h := range in.History {
+			fmt.Fprintf(&user, "%d. [%s] %s %s", i+1, h.Time, h.Method, h.URI)
+			if h.Body != "" {
+				fmt.Fprintf(&user, " body=%s", h.Body)
+			}
+			fmt.Fprintf(&user, " → %d %s\n", h.Status, h.Response)
+		}
+	}
+	fmt.Fprintf(&user, "\nCURRENT request (at %s):\n%s %s\n", in.Now, in.Method, in.URI)
+	for k, v := range in.Headers {
+		fmt.Fprintf(&user, "%s: %s\n", k, v)
+	}
+	if in.Body != "" {
+		fmt.Fprintf(&user, "\n%s\n", in.Body)
+	}
+	text, err := c.completeWith(ctx, promptSystem, user.String())
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", c.Provider, err)
+	}
+	return parse(text)
+}
+
 func (c *Client) Respond(ctx context.Context, in Input) (*Output, error) {
 	var user strings.Builder
 	fmt.Fprintf(&user, "%s %s\n", in.Method, in.URI)
@@ -99,6 +156,10 @@ func (c *Client) Respond(ctx context.Context, in Input) (*Output, error) {
 
 // complete sends one system+user turn and returns the reply text.
 func (c *Client) complete(ctx context.Context, user string) (string, error) {
+	return c.completeWith(ctx, system, user)
+}
+
+func (c *Client) completeWith(ctx context.Context, system, user string) (string, error) {
 	var req map[string]any
 	path := "/v1/messages"
 	if c.Format == OpenAI {
