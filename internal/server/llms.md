@@ -113,6 +113,18 @@ Mock a few endpoints and let the rest reach the real API: a low-priority catch-a
 
 The request goes to base URL + its own path and query; the answer is returned as is and **not** saved (use `-record` to save). Journal source `proxy`, `detail` = the URL called.
 
+### Stateful answers in words: prompt stubs
+
+Instead of WireMock scenarios, describe the behaviour and let the LLM answer from the history. Needs `-llm` (503 otherwise).
+
+```json
+{"group": "order-7", "request": {"method": "GET", "urlPath": "/orders/7"},
+ "response": {"prompt": "Return {\"id\":7,\"status\":...,\"approvedAt\":...}. status is pending until POST /orders/7/approve succeeded, then done; approvedAt is that time.", "cache": true}}
+{"group": "order-7", "request": {"method": "POST", "urlPath": "/orders/7/approve"}, "response": {"status": 204}}
+```
+
+Each request to a prompt stub sends the model the prompt, the last 20 requests answered by any stub of the same `group` (method, path, body and answer clipped to 2 KB, with times) and the current request. Answers are never saved; journal source `llm`, detail `prompt stub, N earlier request(s) in group …`. Requests of one group run one at a time. `"cache": true` reuses the answer for the same history and request (times ignored), so a repeated test run is deterministic and free; `DELETE $B/__admin/requests` resets the history.
+
 ### Webhooks after a response
 
 A stub can call the service back once its answer is sent (a Stripe event, a CI callback):
