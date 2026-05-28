@@ -100,7 +100,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.admin.ServeHTTP(w, r)
 		return
 	}
-	w.Header().Set("Content-Security-Policy", sandbox)
+	// Not through the proxy: there the page has the real site's origin, cannot
+	// reach /__admin/, and a browser test needs its scripts and cookies.
+	if !proxied(r) {
+		w.Header().Set("Content-Security-Policy", sandbox)
+	}
 	if r.URL.Path == "/favicon.ico" { // browsers ask for it; never worth an LLM call
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -233,6 +237,22 @@ func (s *Server) ImportHAR(raw []byte, pinHost bool) (int, int, error) {
 	return len(files), len(skipped), err
 }
 
+// Mode says in words where unknown requests go: shown in /__admin/status,
+// the dashboard and llm.md, so nobody mistakes a recorder for a mock.
+func (s *Server) Mode() string {
+	m := "mock"
+	switch {
+	case s.Target != nil:
+		m = "record → " + s.Target.String()
+	case s.RecordProxied:
+		m = "record → each request's real host (proxy)"
+	}
+	if s.CA != nil {
+		m += " · proxy mode (HTTPS_PROXY)"
+	}
+	return m
+}
+
 // Config returns whether the LLM is on and its hint.
 func (s *Server) Config() (bool, string) {
 	s.cfgMu.RLock()
@@ -274,7 +294,11 @@ func (s *Server) fromSpec(w http.ResponseWriter, r *http.Request, m *oas.Match, 
 }
 
 func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, match *oas.Match, out *outcome) {
-	unlock := s.llmLocks.lock(r.Method + " " + r.URL.RequestURI() + " " + bodyKey(body))
+	host := ""
+	if proxied(r) {
+		host = r.URL.Hostname() // the same path on two APIs is two answers
+	}
+	unlock := s.llmLocks.lock(host + " " + r.Method + " " + r.URL.RequestURI() + " " + bodyKey(body))
 	defer unlock()
 	// Another request may have created the stub while we waited.
 	if m := s.Stubs.Find(r, body); m != nil {
@@ -312,7 +336,7 @@ func (s *Server) fromLLM(w http.ResponseWriter, r *http.Request, body []byte, ma
 	}
 	m := &stub.Mapping{
 		Name:     "llm " + r.Method + " " + r.URL.RequestURI(),
-		Request:  stub.Request{Method: r.Method, URL: r.URL.RequestURI(), BodyPatterns: sameBody(body)},
+		Request:  stub.Request{Method: r.Method, Host: host, URL: r.URL.RequestURI(), BodyPatterns: sameBody(body)},
 		Response: stub.Response{Status: res.Status, Headers: res.Headers},
 	}
 	if len(res.Body) > 0 && string(res.Body) != "null" {

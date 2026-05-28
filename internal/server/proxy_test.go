@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tggo/mockapot/internal/llm"
 	"github.com/tggo/mockapot/internal/proxy"
 	"github.com/tggo/mockapot/internal/stub"
 )
@@ -158,5 +159,66 @@ func TestProxyRecordsFromRequestedHost(t *testing.T) {
 	b, _ := os.ReadFile(files[0])
 	if !strings.Contains(string(b), `"host": "127.0.0.1"`) {
 		t.Fatalf("stub not pinned to host: %s", b)
+	}
+}
+
+// -proxy -llm: an invented answer is pinned to its host, so the same path
+// on another API asks the LLM again instead of getting a foreign stub.
+func TestProxyLLMStubPinnedToHost(t *testing.T) {
+	f := &statefulLLM{}
+	s, c, _ := proxyServer(t)
+	cl, err := llm.FromEnv(func(k string) string {
+		return map[string]string{"LLM_BASE_URL": f.server(t).URL, "LLM_API_KEY": "k", "LLM_MODEL": "m"}[k]
+	}, "")
+	must(t, err)
+	s.LLM = cl
+	s.Init(true, "")
+	pget(t, c, "https://api.stripe.com/v1/users")
+	pget(t, c, "https://api.github.com/v1/users")
+	if len(f.prompts) != 2 {
+		t.Fatalf("LLM calls: %d, want one per host", len(f.prompts))
+	}
+	pget(t, c, "https://api.stripe.com/v1/users")
+	if len(f.prompts) != 2 {
+		t.Fatalf("second stripe call must hit its saved stub: %d LLM calls", len(f.prompts))
+	}
+	files, _ := filepath.Glob(filepath.Join(s.Stubs.Dir(), "mappings", "llm-*.json"))
+	hosts := map[string]bool{}
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		for _, h := range []string{"api.stripe.com", "api.github.com"} {
+			if strings.Contains(string(b), `"host": "`+h+`"`) {
+				hosts[h] = true
+			}
+		}
+	}
+	if len(files) != 2 || len(hosts) != 2 {
+		t.Fatalf("want 2 host-pinned llm stubs, got %v %v", files, hosts)
+	}
+}
+
+func TestProxyResponsesNotSandboxed(t *testing.T) {
+	_, c, _ := proxyServer(t)
+	resp, err := c.Get("https://api.stripe.com/v1/charges")
+	must(t, err)
+	resp.Body.Close()
+	if csp := resp.Header.Get("Content-Security-Policy"); csp != "" {
+		t.Fatalf("proxied response sandboxed: %q", csp)
+	}
+	direct := setup(t)
+	if rr := do(direct, "GET", "/users/1", ""); rr.Header().Get("Content-Security-Policy") == "" {
+		t.Fatal("a direct response must stay sandboxed")
+	}
+}
+
+func TestModeShowsRecordProxy(t *testing.T) {
+	s, _, _ := proxyServer(t)
+	s.RecordProxied = true
+	rr := do(s, "GET", "/__admin/status", "")
+	if !strings.Contains(rr.Body.String(), `"mode": "record → each request's real host (proxy) · proxy mode (HTTPS_PROXY)"`) || !strings.Contains(rr.Body.String(), `"proxy": true`) {
+		t.Fatalf("%s", rr.Body.String())
+	}
+	if md := do(s, "GET", "/llm.md", "").Body.String(); !strings.Contains(md, "**record") {
+		t.Fatalf("llm.md mode: %.400s", md)
 	}
 }

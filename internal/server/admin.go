@@ -62,9 +62,9 @@ func (s *Server) guide(w http.ResponseWriter, r *http.Request) {
 	if len(parts) > 0 {
 		cnt = strings.Join(parts, " · ")
 	}
-	mode := "mock"
-	if s.Target != nil {
-		mode = "**record**, proxying unknown requests to " + s.Target.String()
+	mode := s.Mode()
+	if s.Target != nil || s.RecordProxied {
+		mode = "**" + mode + "**: unknown requests go to real APIs and are saved"
 	}
 	var buf bytes.Buffer
 	err := llmsTmpl.Execute(&buf, map[string]any{
@@ -118,12 +118,8 @@ func (s *Server) adminRoutes() http.Handler {
 		for _, sp := range s.Specs {
 			specs = append(specs, sp.Name)
 		}
-		mode := "mock"
-		if s.Target != nil {
-			mode = "record → " + s.Target.String()
-		}
 		writeJSON(w, 200, map[string]any{
-			"mode": mode, "uptimeSec": int(time.Since(s.start).Seconds()),
+			"mode": s.Mode(), "proxy": s.CA != nil, "uptimeSec": int(time.Since(s.start).Seconds()),
 			"mappings": s.Stubs.Len(), "specs": specs, "resources": s.resourceNames(),
 			"llm":    map[string]any{"configured": s.LLM != nil, "on": on, "hint": hint, "model": s.model()},
 			"counts": s.Journal.Counts(),
