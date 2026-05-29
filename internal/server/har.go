@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tggo/mockapot/internal/journal"
+	"github.com/tggo/mockapot/internal/stub"
 )
 
 // HAR 1.2 (http://www.softwareishard.com/blog/har-12-spec/), the format
@@ -112,6 +113,7 @@ func (s *Server) importHAR(raw []byte, pinHost bool) (files []string, skipped []
 		return nil, nil, fmt.Errorf("not a HAR file: no log.entries")
 	}
 	seen := map[string]bool{}
+	var mappings []*stub.Mapping
 	for _, e := range h.Log.Entries {
 		skip := func(why string) { skipped = append(skipped, harSkip{URL: e.Request.URL, Why: why}) }
 		u, err := url.Parse(e.Request.URL)
@@ -141,24 +143,28 @@ func (s *Server) importHAR(raw []byte, pinHost bool) (files []string, skipped []
 		if e.Request.PostData != nil {
 			reqBody = []byte(e.Request.PostData.Text)
 		}
-		ct := e.Response.Content.MimeType
-		if v := harHeader(e.Response.Headers, "Content-Type"); v != "" {
-			ct = v
+		hdr := http.Header{}
+		for _, nv := range e.Response.Headers {
+			hdr.Add(nv.Name, nv.Value)
 		}
-		m := exchangeStub("har", e.Request.Method, u.RequestURI(), reqBody, e.Response.Status, ct, body)
+		if hdr.Get("Content-Type") == "" && e.Response.Content.MimeType != "" {
+			hdr.Set("Content-Type", e.Response.Content.MimeType)
+		}
+		m := exchangeStub("har", e.Request.Method, u.RequestURI(), reqBody, e.Response.Status, hdr, body)
 		if pinHost {
 			m.Request.Host = u.Hostname()
 		}
-		path, err := s.Stubs.Save("har", m)
-		if err != nil {
-			return files, skipped, err
-		}
-		if name := baseName(path); !seen[name] {
+		mappings = append(mappings, m)
+	}
+	// One write pass and one reload, not a reload per call.
+	paths, err := s.Stubs.SaveAll("har", mappings)
+	for _, p := range paths {
+		if name := baseName(p); !seen[name] {
 			seen[name] = true
 			files = append(files, name)
 		}
 	}
-	return files, skipped, nil
+	return files, skipped, err
 }
 
 func harHeader(h []harNV, name string) string {

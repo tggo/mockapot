@@ -45,7 +45,7 @@ All JSON. `B=[[.Base]]`
 | `POST $B/__admin/requests/count` | body = a request pattern (the `request` part of a stub, same matchers) → `{"count","scanned"}` |
 | `POST $B/__admin/requests/find` | same pattern → `{"requests":[...]}` oldest first |
 | `GET $B/__admin/requests.har` | the in-memory journal as HAR 1.2 (opens in Chrome DevTools, mitmproxy, Charles) |
-| `POST $B/__admin/import/har[?host=true]` | body = a HAR file → one stub per call (like record mode) → `{"imported","files","skipped":[{"url","why"}]}`; `host=true` pins each stub to its host |
+| `POST $B/__admin/import/har[?host=true]` | body = a HAR file → one stub per call (like record mode: status, body and response headers such as Location, Link, ETag and CORS; hop-by-hop, encoding, length, Date and Set-Cookie dropped) → `{"imported","files","skipped":[{"url","why"}]}`; `host=true` pins each stub to its host |
 | `GET $B/__admin/requests/unmatched` | `{"requests":[...]}` that no source answered (`miss`) |
 | `DELETE $B/__admin/requests` | clear the in-memory journal and counters |
 | `GET $B/__admin/events` | live stream of entries (SSE: `curl -N`) |

@@ -291,6 +291,30 @@ func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m 
 // "llm" or "rec") and adds it to the store, so the next identical request is
 // answered from it.
 func (s *Store) Save(prefix string, m *Mapping) (string, error) {
+	path, err := s.write(prefix, m)
+	if err != nil {
+		return "", err
+	}
+	// Re-read rather than append: the same matcher overwrites its old file.
+	return path, s.Reload()
+}
+
+// SaveAll writes many mappings, then reloads once (HAR import). A later
+// mapping with the same request matcher overwrites an earlier one.
+func (s *Store) SaveAll(prefix string, ms []*Mapping) ([]string, error) {
+	var paths []string
+	for _, m := range ms {
+		p, err := s.write(prefix, m)
+		if err != nil {
+			s.Reload()
+			return paths, err
+		}
+		paths = append(paths, p)
+	}
+	return paths, s.Reload()
+}
+
+func (s *Store) write(prefix string, m *Mapping) (string, error) {
 	key, _ := json.Marshal(m.Request) // same request matcher → same file (overwrite)
 	h := sha1.Sum(key)
 	m.ID = hex.EncodeToString(h[:8])
@@ -307,8 +331,7 @@ func (s *Store) Save(prefix string, m *Mapping) (string, error) {
 		return "", err
 	}
 	m.file = path
-	// Re-read rather than append: the same matcher overwrites its old file.
-	return path, s.Reload()
+	return path, nil
 }
 
 func (m *Mapping) File() string { return m.file }

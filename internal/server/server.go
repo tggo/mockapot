@@ -374,7 +374,7 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request, body []byte, tar
 			return err
 		}
 		resp.Body = io.NopCloser(bytes.NewReader(b))
-		m := exchangeStub("rec", r.Method, r.URL.RequestURI(), body, resp.StatusCode, resp.Header.Get("Content-Type"), b)
+		m := exchangeStub("rec", r.Method, r.URL.RequestURI(), body, resp.StatusCode, resp.Header, b)
 		if proxied(r) {
 			m.Request.Host = r.URL.Hostname() // several APIs share one mocks dir
 		}
@@ -470,17 +470,16 @@ func (s *Server) maxRequestBody() int64 {
 // JSON (key order and spacing do not matter); other text exactly; binary and
 // empty bodies are not pinned.
 // exchangeStub turns one request and its real answer into a stub: exact
-// URL, the request body pinned, status, Content-Type and body. Record mode and
-// HAR import both use it, so a recorded and an imported call look the same.
-func exchangeStub(kind, method, uri string, reqBody []byte, status int, contentType string, respBody []byte) *stub.Mapping {
+// URL, the request body pinned, status, response headers and body. Record
+// mode and HAR import both use it, so a recorded and an imported call look
+// the same.
+func exchangeStub(kind, method, uri string, reqBody []byte, status int, headers http.Header, respBody []byte) *stub.Mapping {
 	m := &stub.Mapping{
 		Name:     kind + " " + method + " " + uri,
 		Request:  stub.Request{Method: method, URL: uri, BodyPatterns: sameBody(reqBody)},
-		Response: stub.Response{Status: status, Headers: map[string]string{}},
+		Response: stub.Response{Status: status, Headers: keptHeaders(headers)},
 	}
-	if contentType != "" {
-		m.Response.Headers["Content-Type"] = contentType
-	}
+	contentType := headers.Get("Content-Type")
 	switch {
 	case json.Valid(respBody) && strings.Contains(contentType, "json"):
 		m.Response.JSONBody = respBody
@@ -490,6 +489,31 @@ func exchangeStub(kind, method, uri string, reqBody []byte, status int, contentT
 		m.Response.Body = string(respBody)
 	}
 	return m
+}
+
+// droppedHeaders do not belong in a saved answer: connection-level ones,
+// encoding and length (the saved body is decoded and mockapot sets the
+// length), and Date (stale the moment it is saved).
+var droppedHeaders = map[string]bool{
+	"Connection": true, "Keep-Alive": true, "Transfer-Encoding": true, "Upgrade": true, "Te": true,
+	"Trailer": true, "Trailers": true, "Proxy-Connection": true, "Proxy-Authenticate": true,
+	"Content-Encoding": true, "Content-Length": true, "Date": true, "Alt-Svc": true,
+}
+
+// keptHeaders is what a saved stub answers with: everything a client may
+// read (Location, Link, ETag, Cache-Control, CORS, X-RateLimit-*...), minus
+// droppedHeaders, HTTP/2 pseudo headers and credentials (Set-Cookie: stubs
+// get committed). Repeated values are joined with ", ".
+func keptHeaders(h http.Header) map[string]string {
+	out := map[string]string{}
+	for k, vs := range h {
+		ck := http.CanonicalHeaderKey(k)
+		if strings.HasPrefix(k, ":") || droppedHeaders[ck] || strings.HasPrefix(ck, "Proxy-") || journal.SecretHeader(ck) || len(vs) == 0 {
+			continue
+		}
+		out[ck] = strings.Join(vs, ", ")
+	}
+	return out
 }
 
 func sameBody(body []byte) []stub.BodyPattern {

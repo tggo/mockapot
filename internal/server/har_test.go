@@ -3,11 +3,13 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tggo/mockapot/internal/stub"
 )
@@ -128,5 +130,78 @@ func TestHARRoundTrip(t *testing.T) {
 		if got.Code != 200 || got.Body.String() != want[c.method+c.path] {
 			t.Errorf("%s %s: %d, body differs", c.method, c.path, got.Code)
 		}
+	}
+}
+
+// Response headers survive the import (redirects, pagination, caching, CORS,
+// custom API headers); hop-by-hop, encoding, length, Date, HTTP/2 pseudo
+// headers and Set-Cookie do not.
+func TestImportKeepsResponseHeaders(t *testing.T) {
+	s := emptyServer(t)
+	har := `{"log":{"version":"1.2","creator":{"name":"x","version":"1"},"entries":[
+	 {"request":{"method":"GET","url":"https://api.example.com/old","headers":[]},
+	  "response":{"status":302,"headers":[{"name":"location","value":"/new"},{"name":":status","value":"302"}],"content":{"size":0,"mimeType":""}}},
+	 {"request":{"method":"GET","url":"https://api.example.com/items?page=1","headers":[]},
+	  "response":{"status":200,"headers":[
+	    {"name":"content-type","value":"application/json"},
+	    {"name":"link","value":"<https://api.example.com/items?page=2>; rel=\"next\""},
+	    {"name":"etag","value":"W/\"abc\""},{"name":"cache-control","value":"max-age=60"},
+	    {"name":"access-control-allow-origin","value":"*"},{"name":"x-ratelimit-remaining","value":"4999"},
+	    {"name":"content-encoding","value":"gzip"},{"name":"content-length","value":"9"},
+	    {"name":"transfer-encoding","value":"chunked"},{"name":"connection","value":"keep-alive"},
+	    {"name":"date","value":"Tue, 12 May 2026 10:00:00 GMT"},{"name":"set-cookie","value":"session=secret"}],
+	   "content":{"size":9,"mimeType":"application/json","text":"[{\"id\":1}]"}}}]}}`
+	rr := do(s, "POST", "/__admin/import/har", har)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"imported": 2`) {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+	red := do(s, "GET", "/old", "")
+	if red.Code != 302 || red.Header().Get("Location") != "/new" {
+		t.Fatalf("redirect: %d %v", red.Code, red.Header())
+	}
+	page := do(s, "GET", "/items?page=1", "")
+	h := page.Header()
+	for k, v := range map[string]string{
+		"Link": `<https://api.example.com/items?page=2>; rel="next"`, "Etag": `W/"abc"`, "Cache-Control": "max-age=60",
+		"Access-Control-Allow-Origin": "*", "X-Ratelimit-Remaining": "4999", "Content-Type": "application/json",
+	} {
+		if h.Get(k) != v {
+			t.Errorf("%s: %q, want %q", k, h.Get(k), v)
+		}
+	}
+	for _, k := range []string{"Content-Encoding", "Transfer-Encoding", "Connection", "Date", "Set-Cookie", ":status"} {
+		if h.Get(k) != "" || len(h[k]) > 0 {
+			t.Errorf("%s must be dropped, got %q", k, h.Get(k))
+		}
+	}
+	if page.Body.String() != `[{"id":1}]` {
+		t.Errorf("body %q", page.Body.String())
+	}
+}
+
+// A browser HAR easily has hundreds of calls: one reload, not one per call.
+func TestImportLargeHAR(t *testing.T) {
+	s := emptyServer(t)
+	var b strings.Builder
+	b.WriteString(`{"log":{"version":"1.2","creator":{"name":"x","version":"1"},"entries":[`)
+	for i := range 500 {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"request":{"method":"GET","url":"https://api.example.com/items/%d","headers":[]},"response":{"status":200,"headers":[],"content":{"size":2,"mimeType":"application/json","text":"{}"}}}`, i)
+	}
+	b.WriteString(`]}}`)
+	start := time.Now()
+	rr := do(s, "POST", "/__admin/import/har", b.String())
+	took := time.Since(start)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"imported": 500`) {
+		t.Fatalf("%d %.200s", rr.Code, rr.Body.String())
+	}
+	if s.Stubs.Len() != 500 || do(s, "GET", "/items/499", "").Code != 200 {
+		t.Fatalf("stubs %d", s.Stubs.Len())
+	}
+	t.Logf("500 calls imported in %v", took)
+	if took > 3*time.Second {
+		t.Fatalf("import of 500 calls took %v", took)
 	}
 }
