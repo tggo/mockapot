@@ -39,12 +39,6 @@ type BodyPattern struct {
 	GraphqlOperation *string `json:"graphqlOperation,omitempty"`
 }
 
-// jsonPathMatch is the object form of matchesJsonPath.
-type jsonPathMatch struct {
-	Expression string `json:"expression"`
-	Matcher
-}
-
 func (p BodyPattern) ok(body []byte) bool {
 	switch {
 	case p.Matches != nil:
@@ -208,18 +202,36 @@ func expectedJSON(raw json.RawMessage) (any, error) {
 }
 
 func jsonPathArg(raw json.RawMessage) (string, *Matcher, error) {
+	return exprArg(raw, "matchesJsonPath", "$.path")
+}
+
+// exprArg reads "expr" or {"expression": "expr", <one value matcher>} (the
+// matchesJsonPath / matchesXPath forms). Without a matcher the expression
+// only has to select something.
+func exprArg(raw json.RawMessage, name, example string) (string, *Matcher, error) {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s, nil, nil
 	}
-	var o jsonPathMatch
-	if err := json.Unmarshal(raw, &o); err != nil || o.Expression == "" {
-		return "", nil, fmt.Errorf("matchesJsonPath: want \"$.path\" or {\"expression\": \"$.path\", \"equalTo\": ...}")
+	bad := fmt.Errorf("%s: want %q or {\"expression\": %q, \"equalTo\": ...}", name, example, example)
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return "", nil, bad
 	}
-	if o.EqualTo == nil && o.Contains == nil && o.Matches == nil && o.DoesNotMatch == nil {
-		return o.Expression, nil, nil
+	var expr string
+	if json.Unmarshal(keys["expression"], &expr) != nil || expr == "" {
+		return "", nil, bad
 	}
-	return o.Expression, &o.Matcher, nil
+	delete(keys, "expression")
+	if len(keys) == 0 {
+		return expr, nil, nil
+	}
+	rest, _ := json.Marshal(keys)
+	var m Matcher
+	if err := json.Unmarshal(rest, &m); err != nil {
+		return "", nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return expr, &m, nil
 }
 
 // jsonEqual compares want with got. With extra, got may have object keys that

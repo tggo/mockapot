@@ -39,7 +39,15 @@ func parseXML(b []byte) (*xmlNode, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			n := &xmlNode{name: t.Name, attrs: append([]xml.Attr(nil), t.Attr...)}
+			n := &xmlNode{name: t.Name}
+			for _, a := range t.Attr {
+				// xmlns declarations are not data: encoding/xml already put
+				// the namespace URI into every Name, so prefixes do not matter.
+				if a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns") {
+					continue
+				}
+				n.attrs = append(n.attrs, a)
+			}
 			sort.Slice(n.attrs, func(i, j int) bool {
 				a, b := n.attrs[i].Name, n.attrs[j].Name
 				return a.Space+" "+a.Local < b.Space+" "+b.Local
@@ -128,21 +136,7 @@ func xpathFind(body []byte, expr string) ([]string, bool) {
 
 // xpathArg accepts "//x" and {"expression": "//x", "equalTo": ...}.
 func xpathArg(raw json.RawMessage) (string, *Matcher, error) {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s, nil, nil
-	}
-	var o struct {
-		Expression string `json:"expression"`
-		Matcher
-	}
-	if err := json.Unmarshal(raw, &o); err != nil || o.Expression == "" {
-		return "", nil, fmt.Errorf("matchesXPath: want \"//path\" or {\"expression\": \"//path\", \"equalTo\": ...}")
-	}
-	if o.EqualTo == nil && o.Contains == nil && o.Matches == nil && o.DoesNotMatch == nil {
-		return o.Expression, nil, nil
-	}
-	return o.Expression, &o.Matcher, nil
+	return exprArg(raw, "matchesXPath", "//path")
 }
 
 // checkRegex reports a bad matches or doesNotMatch regex (nil m is fine).

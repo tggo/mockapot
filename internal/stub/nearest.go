@@ -70,7 +70,7 @@ func reasons(q Request, r *http.Request, body []byte) ([]string, int) {
 		m := q.Headers[k]
 		_, present := r.Header[http.CanonicalHeaderKey(k)]
 		if v := r.Header.Get(k); !m.okValue(v, present) {
-			if m.Absent {
+			if m.Absent != nil && *m.Absent {
 				why = append(why, "header "+k+": want absent, is present")
 			} else if !present {
 				why = append(why, "header "+k+": missing")
@@ -83,13 +83,14 @@ func reasons(q Request, r *http.Request, body []byte) ([]string, int) {
 	}
 	for _, k := range sortedKeys(q.QueryParameters) {
 		m := q.QueryParameters[k]
-		if m.Absent {
-			if r.URL.Query().Has(k) {
-				why = append(why, "query "+k+": want absent, is present")
-			}
-		} else if !r.URL.Query().Has(k) {
+		present := r.URL.Query().Has(k)
+		if v := r.URL.Query().Get(k); m.okValue(v, present) {
+			continue
+		} else if m.Absent != nil && *m.Absent {
+			why = append(why, "query "+k+": want absent, is present")
+		} else if !present {
 			why = append(why, "query "+k+": missing")
-		} else if v := r.URL.Query().Get(k); !m.ok(v) {
+		} else {
 			why = append(why, "query "+k+": "+m.describe()+", got "+clipStr(v))
 		}
 	}
@@ -111,8 +112,10 @@ func (m Matcher) describe() string {
 		return "want matches " + clipStr(*m.Matches)
 	case m.DoesNotMatch != nil:
 		return "want doesNotMatch " + clipStr(*m.DoesNotMatch)
-	case m.Absent:
+	case m.Absent != nil && *m.Absent:
 		return "want absent"
+	case m.Absent != nil:
+		return "want present"
 	}
 	return "any"
 }

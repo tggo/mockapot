@@ -23,14 +23,39 @@ import (
 	"sync"
 )
 
-// Matcher is a WireMock value matcher: equalTo, contains, matches,
-// doesNotMatch, or (headers and query only) absent.
+// Matcher is a WireMock value matcher: exactly one of equalTo, contains,
+// matches, doesNotMatch, or (headers and query only) absent.
 type Matcher struct {
 	EqualTo      *string `json:"equalTo,omitempty"`
 	Contains     *string `json:"contains,omitempty"`
 	Matches      *string `json:"matches,omitempty"`
 	DoesNotMatch *string `json:"doesNotMatch,omitempty"`
-	Absent       bool    `json:"absent,omitempty"`
+	// Absent: true = must not be sent, false = must be sent (any value).
+	Absent *bool `json:"absent,omitempty"`
+}
+
+var matcherKeys = map[string]bool{"equalTo": true, "contains": true, "matches": true, "doesNotMatch": true, "absent": true}
+
+// UnmarshalJSON rejects what would otherwise match everything without a
+// word: an unknown key ("equalto"), no matcher or two, a bad regex.
+func (m *Matcher) UnmarshalJSON(b []byte) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	for k := range keys {
+		if !matcherKeys[k] {
+			return fmt.Errorf("matcher: unknown key %q (supported: equalTo, contains, matches, doesNotMatch, absent)", k)
+		}
+	}
+	if len(keys) != 1 {
+		return fmt.Errorf("matcher: want exactly one of equalTo, contains, matches, doesNotMatch, absent; got %d", len(keys))
+	}
+	type plain Matcher
+	if err := json.Unmarshal(b, (*plain)(m)); err != nil {
+		return err
+	}
+	return m.checkRegex()
 }
 
 func (m Matcher) ok(v string) bool {
@@ -47,17 +72,14 @@ func (m Matcher) ok(v string) bool {
 	return true
 }
 
-// okValue checks a header or query value that may be missing. absent wants
-// it missing; doesNotMatch wants it present (as in WireMock: a missing header
-// is not "a value that does not match"); the others see a missing value as "".
+// okValue checks a header or query value that may be missing, as WireMock
+// does: absent:true wants it missing, absent:false wants it sent, and every
+// other matcher fails on a missing value (an empty one is still a value).
 func (m Matcher) okValue(v string, present bool) bool {
-	switch {
-	case m.Absent:
-		return !present
-	case m.DoesNotMatch != nil && !present:
-		return false
+	if m.Absent != nil {
+		return present != *m.Absent
 	}
-	return m.ok(v)
+	return present && m.ok(v)
 }
 
 func fullMatch(expr, v string) bool {
@@ -212,7 +234,7 @@ func matches(q Request, r *http.Request, body []byte) bool {
 	}
 	for k, m := range q.QueryParameters {
 		present := r.URL.Query().Has(k)
-		if !present && !m.Absent || !m.okValue(r.URL.Query().Get(k), present) {
+		if !m.okValue(r.URL.Query().Get(k), present) {
 			return false
 		}
 	}
@@ -405,12 +427,23 @@ func ParseRequest(raw []byte) (Request, error) {
 	if err := json.Unmarshal(raw, &q); err != nil {
 		return q, err
 	}
-	for _, p := range q.BodyPatterns {
-		if err := p.check(); err != nil {
-			return q, err
+	return q, q.check()
+}
+
+// check reports a request pattern that can never work: a bad URL regex or
+// body pattern. Header and query matchers are checked as they are read.
+func (q Request) check() error {
+	for name, re := range map[string]string{"urlPattern": q.URLPattern, "urlPathPattern": q.URLPathPattern} {
+		if _, err := regexp.Compile(re); re != "" && err != nil {
+			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	return q, nil
+	for _, p := range q.BodyPatterns {
+		if err := p.check(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Match reports whether r with body matches q, exactly as a stub would.
@@ -426,10 +459,8 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 		m.Request.URLPattern == "" && m.Request.URLPathPattern == "" {
 		return "", fmt.Errorf("mapping needs request.method or a url matcher")
 	}
-	for _, p := range m.Request.BodyPatterns {
-		if err := p.check(); err != nil {
-			return "", err
-		}
+	if err := m.Request.check(); err != nil {
+		return "", err
 	}
 	if err := m.Response.checkTiming(); err != nil {
 		return "", err
