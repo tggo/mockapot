@@ -204,6 +204,14 @@ td.ms.slow{color:var(--ai-text)}
 .rsec{padding:6px 10px;border-bottom:1px solid var(--line)}
 .rsec .k{display:block;margin-bottom:4px}
 .rsec div{overflow-wrap:anywhere}
+a.b{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+#mode{display:inline-block;max-width:34ch;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.imp{position:relative;margin:8px 10px;border:1px solid var(--line);border-left:3px solid var(--amber);background:var(--well)}
+.imp .ih{display:flex;align-items:center;gap:8px;padding:4px 8px;border-bottom:1px solid var(--line)}
+.imp ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}
+.imp li{padding:4px 8px;border-bottom:1px dashed var(--line);overflow-wrap:anywhere}
+.imp li:last-child{border-bottom:0}
+.imp .why{color:var(--dim)}
 label.chk{display:inline-flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 label.chk input{accent-color:var(--acc);margin:0}
 details.add{border-top:1px solid var(--line)}
@@ -282,7 +290,8 @@ kbd{font:inherit;font-size:10.5px}
   .app{grid-template-rows:auto auto auto 0}
   #center{height:70vh}
   .top{flex-wrap:wrap;padding:6px 10px;gap:8px}
-  .tele{margin-left:0;flex-wrap:wrap;gap:10px}
+  .tele{margin-left:0;flex-wrap:wrap;gap:10px;min-width:0;max-width:100%}
+  #mode{max-width:calc(100vw - 90px)}
   .status{display:none}
   /* 11 cells do not fit one row: 6+5 grid (error spans two) so miss/error stay visible without scrolling */
   .strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:10px 10px 0}
@@ -357,8 +366,14 @@ kbd{font:inherit;font-size:10.5px}
           <input class="in" id="q" placeholder="filter  /" aria-label="Filter requests">
           <button class="b" id="pause" aria-pressed="false">pause</button>
           <button class="b b-bad" id="clear">clear</button>
+          <a class="b" id="exportHar" href="/__admin/requests.har" download="mockapot.har" title="Download the journal as HAR (mockapot.har)">export har</a>
         </span>
-        <span id="stubTools" style="display:none"><button class="b" id="reload">reload from disk</button></span>
+        <span id="stubTools" style="display:none">
+          <input type="file" id="harFile" accept=".har,.json,application/json" hidden aria-label="HAR file to import">
+          <label class="chk" title="Proxy mode: match each stub on the host it was recorded from (?host=true)"><input type="checkbox" id="harHost"> pin host</label>
+          <button class="b" id="harBtn" title="Create one stub per call in a HAR file">import har</button>
+          <button class="b" id="reload">reload from disk</button>
+        </span>
         <span id="resTools" style="display:none">
           <label class="chk" id="gitToo" hidden><input type="checkbox" id="gitToo-cb"> also delete pushed git repos</label>
           <button class="b b-bad" id="resetRes">reset state</button>
@@ -372,6 +387,7 @@ kbd{font:inherit;font-size:10.5px}
         <div class="empty" id="logEmpty">no traffic yet — point the service's base URL at <b id="selfUrl"></b></div>
       </div>
       <div class="scroll" id="stubView" role="tabpanel" aria-labelledby="tab-stubs" hidden>
+        <div id="importRes" class="imp" role="status" hidden></div>
         <div id="stubs"></div>
         <details class="add">
           <summary>new stub · WireMock JSON</summary>
@@ -466,7 +482,7 @@ function setCounts(c) {
 async function loadStatus() {
   try {
     const s = await api("/status");
-    $("mode").textContent = s.mode; $("mode").style.color = s.mode === "mock" ? "" : "var(--amber-text)";
+    $("mode").textContent = s.mode; $("mode").title = s.mode; $("mode").style.color = s.mode.startsWith("record") ? "var(--amber-text)" : "";
     $("uptime").textContent = fmtUp(s.uptimeSec);
     $("nStubs").textContent = s.mappings;
     $("nSpecs").textContent = s.specs.length; $("specChip").title = s.specs.join("\n") || "no specs in <dir>/specs";
@@ -527,6 +543,7 @@ function row(e, isNew) {
   return tr;
 }
 function shown() {
+  if (state.view !== "log") return; // live traffic must not overwrite the stubs/resources count
   const n = $("rows").children.length;
   $("shown").textContent = state.source || state.q ? n + " of " + state.entries.length : String(state.entries.length);
 }
@@ -828,6 +845,30 @@ $("addStub").onclick = async () => {
   try { const r = await api("/mappings", { method: "POST", body: $("newStub").value }); msg.textContent = "saved " + r.file; loadStubs(); loadStatus(); }
   catch (e) { msg.textContent = "✗ " + e.message; msg.style.color = "var(--red)"; }
 };
+
+/* ---------- import HAR ---------- */
+function showImport(r) {
+  const box = $("importRes"); box.replaceChildren();
+  const skipped = r.skipped || [];
+  if (!skipped.length) { box.hidden = true; return; }
+  const close = el("button", { class: "b", text: "dismiss", "aria-label": "Dismiss skipped list" });
+  close.onclick = () => { box.hidden = true; box.replaceChildren(); };
+  box.append(el("div", { class: "ih" }, el("b", { text: skipped.length + " skipped" }), el("span", { class: "sp" }), close),
+    el("ul", {}, ...skipped.map((k) => el("li", {}, el("span", { class: "tn", text: k.url }), " ", el("span", { class: "why", text: "— " + k.why })))));
+  box.hidden = false;
+}
+async function importHar(file) {
+  const btn = $("harBtn"); btn.disabled = true; btn.textContent = "importing…";
+  try {
+    const r = await api("/import/har" + ($("harHost").checked ? "?host=true" : ""), { method: "POST", body: file });
+    const sk = (r.skipped || []).length;
+    toast(`imported ${r.imported} stub${r.imported === 1 ? "" : "s"}` + (sk ? `, ${sk} skipped` : ""));
+    showImport(r); loadStubs(); loadStatus();
+  } catch (e) { toast("✗ " + e.message); }
+  finally { btn.disabled = false; btn.textContent = "import har"; $("harFile").value = ""; }
+}
+$("harBtn").onclick = () => $("harFile").click();
+$("harFile").onchange = (e) => { const f = e.target.files[0]; if (f) importHar(f); };
 
 /* ---------- resources ---------- */
 let resHit = "";
