@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("{\"request\":{\"method\":\"GET\",\"url\":\"/x\"},\"response\":{\"status\":1000}}")
+string("GET")
+string("/x")
+string("")

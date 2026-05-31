@@ -1,0 +1,40 @@
+{
+ "name": "intercom preset: any request without Authorization, 401",
+ "priority": 2,
+ "metadata": {
+  "docs": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/contacts/showcontact",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Example body from the OpenAPI description; real Intercom also answers 401 for a wrong token, which the stub accepts."
+ },
+ "request": {
+  "method": "ANY",
+  "host": "api.intercom.io",
+  "urlPathPattern": "/.*",
+  "headers": {
+   "Authorization": {
+    "absent": true
+   }
+  }
+ },
+ "response": {
+  "status": 401,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "type": "error.list",
+   "request_id": "45b30bd1-75d2-40cc-bb39-74ac133a2836",
+   "errors": [
+    {
+     "code": "unauthorized",
+     "message": "Access Token Invalid"
+    }
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 40,
+   "sigma": 0.4
+  }
+ }
+}

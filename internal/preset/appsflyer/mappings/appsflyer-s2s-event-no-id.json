@@ -1,0 +1,33 @@
+{
+ "name": "appsflyer preset: S2S in-app event without appsflyer_id, 400",
+ "priority": 3,
+ "metadata": {
+  "docs": "https://dev.appsflyer.com/hc/reference/s2s-events-api3-post",
+  "source": "public vendor docs, written for mockapot"
+ },
+ "request": {
+  "method": "POST",
+  "host": "api3.appsflyer.com",
+  "urlPathPattern": "/inappevent/[^/]+",
+  "bodyPatterns": [
+   {
+    "doesNotMatch": "(?s).*\"appsflyer_id\"\\s*:.*"
+   }
+  ]
+ },
+ "response": {
+  "status": 400,
+  "headers": {
+   "Content-Type": "text/plain"
+  },
+  "transformers": [
+   "response-template"
+  ],
+  "body": "appsflyer_id is a mandatory field",
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 70,
+   "sigma": 0.5
+  }
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "name": "amplitude preset: HTTP V2 event ingestion",
+ "metadata": {
+  "docs": "https://amplitude.com/docs/apis/analytics/http-v2",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "events_ingested is a fixed 1 (a stub cannot count the events array). Amplitude documents no rate-limit headers, so the 429 carries none."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api2.amplitude.com",
+  "urlPath": "/2/httpapi"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "code": 200,
+   "events_ingested": 1,
+   "payload_size_bytes": 1,
+   "server_upload_time": 1396381378123
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 60,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "jsonBody": {
+     "code": 429,
+     "error": "Too many requests for some devices and users",
+     "eps_threshold": 30,
+     "throttled_devices": {
+      "mock-device-1": 60
+     },
+     "throttled_users": {
+      "mock-user-1": 60
+     },
+     "throttled_events": [
+      0
+     ]
+    }
+   }
+  ]
+ }
+}

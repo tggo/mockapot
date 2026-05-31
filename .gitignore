@@ -1,0 +1,7 @@
+.env
+/bin/
+requests.jsonl
+/mocks/requests.jsonl
+/mocks/git/
+.env.*
+!.env.example

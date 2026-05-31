@@ -1,0 +1,41 @@
+{
+ "name": "esputnik preset: send a prepared message (smartsend)",
+ "metadata": {
+  "docs": "https://docs.esputnik.com/reference/sendextendedpreparedmessage-1",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "eSputnik documents the 429 message \"System limit reached\" but no body format and no Retry-After / rate-limit headers; text/plain is a guess. Same single-recipient simplification as the email stub; a recipient given by contactId has an empty locator."
+ },
+ "request": {
+  "method": "POST",
+  "host": "esputnik.com",
+  "urlPathPattern": "/api/v1/message/[0-9]+/smartsend"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "results": {
+    "locator": "{{jsonPath request.body '$.recipients[0].locator'}}",
+    "status": "OK",
+    "requestId": "{{uuid}}"
+   }
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 200,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "body": "System limit reached",
+    "headers": {
+     "Content-Type": "text/plain"
+    }
+   }
+  ]
+ }
+}

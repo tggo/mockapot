@@ -1,0 +1,37 @@
+{
+ "name": "google-analytics-admin preset: properties.list without the required filter, 400",
+ "priority": 3,
+ "metadata": {
+  "docs": "https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties/list",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "INFERRED: the docs mark filter as required; the error text is the generic Google INVALID_ARGUMENT, not quoted from the docs."
+ },
+ "request": {
+  "method": "GET",
+  "host": "analyticsadmin.googleapis.com",
+  "urlPath": "/v1beta/properties",
+  "queryParameters": {
+   "filter": {
+    "absent": true
+   }
+  }
+ },
+ "response": {
+  "status": 400,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "error": {
+    "code": 400,
+    "message": "Request contains an invalid argument.",
+    "status": "INVALID_ARGUMENT"
+   }
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 100,
+   "sigma": 0.5
+  }
+ }
+}

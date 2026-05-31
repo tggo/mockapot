@@ -1,0 +1,1664 @@
+{
+  "resources": [
+    {
+      "name": "github-repos",
+      "collection": "/api/v3/orgs/{owner}/repos",
+      "item": "/api/v3/repos/{owner}/{name}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "R_mock{{seq}}",
+        "full_name": "{{owner}}/{{name}}",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{name}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{name}}",
+        "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
+        "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
+        "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "pushed_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-pulls",
+      "collection": "/api/v3/repos/{owner}/{repo}/pulls",
+      "item": "/api/v3/repos/{owner}/{repo}/pulls/{seq}",
+      "fromBody": {
+        "head": "$.head",
+        "base": "$.base"
+      },
+      "afterSeparator": {
+        "head": ":",
+        "base": ":"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "number": "{{seq}}",
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "head": {
+          "ref": "{{head}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{head}}"
+        },
+        "base": {
+          "ref": "{{base}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{base}}"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/pull/{{seq}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/pulls/{{seq}}",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "merged_at": null,
+        "closed_at": null,
+        "merge_commit_sha": null,
+        "labels": []
+      },
+      "filters": {
+        "state": "state",
+        "head": "head.label",
+        "base": "base.ref"
+      },
+      "filterDefaults": {
+        "state": "open"
+      },
+      "paginate": true,
+      "onPatch": [
+        {
+          "when": {
+            "state": "closed"
+          },
+          "set": {
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}"
+          }
+        },
+        {
+          "when": {
+            "state": "open"
+          },
+          "set": {
+            "closed_at": null,
+            "updated_at": "{{now}}"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "method": "PUT",
+          "path": "/merge",
+          "require": {
+            "state": "open"
+          },
+          "requireStatus": 405,
+          "requireMessage": "Pull Request is not mergeable",
+          "set": {
+            "state": "closed",
+            "merged": true,
+            "merged_at": "{{now}}",
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}",
+            "merge_commit_sha": "{{sha}}"
+          },
+          "respond": {
+            "sha": "{{item.merge_commit_sha}}",
+            "merged": true,
+            "message": "Pull Request successfully merged"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/merge",
+          "require": {
+            "merged": true
+          },
+          "requireStatus": 404,
+          "requireMessage": "Not Found",
+          "status": 204
+        }
+      ],
+      "seqIn": "/api/v3/repos/{owner}/{repo}/numbers"
+    },
+    {
+      "name": "github-repos-dotcom",
+      "collection": "/orgs/{owner}/repos",
+      "item": "/repos/{owner}/{name}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "R_mock{{seq}}",
+        "full_name": "{{owner}}/{{name}}",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{name}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{name}}",
+        "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
+        "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
+        "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "pushed_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-pulls-dotcom",
+      "collection": "/repos/{owner}/{repo}/pulls",
+      "item": "/repos/{owner}/{repo}/pulls/{seq}",
+      "fromBody": {
+        "head": "$.head",
+        "base": "$.base"
+      },
+      "afterSeparator": {
+        "head": ":",
+        "base": ":"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "number": "{{seq}}",
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "head": {
+          "ref": "{{head}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{head}}"
+        },
+        "base": {
+          "ref": "{{base}}",
+          "sha": "{{sha}}",
+          "label": "{{owner}}:{{base}}"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/pull/{{seq}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/pulls/{{seq}}",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "merged_at": null,
+        "closed_at": null,
+        "merge_commit_sha": null,
+        "labels": []
+      },
+      "filters": {
+        "state": "state",
+        "head": "head.label",
+        "base": "base.ref"
+      },
+      "filterDefaults": {
+        "state": "open"
+      },
+      "paginate": true,
+      "onPatch": [
+        {
+          "when": {
+            "state": "closed"
+          },
+          "set": {
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}"
+          }
+        },
+        {
+          "when": {
+            "state": "open"
+          },
+          "set": {
+            "closed_at": null,
+            "updated_at": "{{now}}"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "method": "PUT",
+          "path": "/merge",
+          "require": {
+            "state": "open"
+          },
+          "requireStatus": 405,
+          "requireMessage": "Pull Request is not mergeable",
+          "set": {
+            "state": "closed",
+            "merged": true,
+            "merged_at": "{{now}}",
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}",
+            "merge_commit_sha": "{{sha}}"
+          },
+          "respond": {
+            "sha": "{{item.merge_commit_sha}}",
+            "merged": true,
+            "message": "Pull Request successfully merged"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/merge",
+          "require": {
+            "merged": true
+          },
+          "requireStatus": 404,
+          "requireMessage": "Not Found",
+          "status": 204
+        }
+      ],
+      "seqIn": "/repos/{owner}/{repo}/numbers"
+    },
+    {
+      "name": "github-reviews",
+      "collection": "/api/v3/repos/{owner}/{repo}/pulls/{number}/reviews",
+      "item": "/api/v3/repos/{owner}/{repo}/pulls/{number}/reviews/{seq}",
+      "requireParent": "/api/v3/repos/{owner}/{repo}/pulls/{number}",
+      "fromBody": {
+        "event": "$.event"
+      },
+      "valueMap": {
+        "event": {
+          "APPROVE": "APPROVED",
+          "REQUEST_CHANGES": "CHANGES_REQUESTED",
+          "COMMENT": "COMMENTED"
+        }
+      },
+      "createStatus": 200,
+      "paginate": true,
+      "defaults": {
+        "id": "{{seq}}",
+        "state": "{{event}}",
+        "body": "",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "commit_id": "{{sha}}",
+        "submitted_at": "{{now}}",
+        "pull_request_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/pulls/{{number}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/pull/{{number}}#pullrequestreview-{{seq}}"
+      }
+    },
+    {
+      "name": "github-runs",
+      "collection": "/api/v3/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+      "item": "/api/v3/repos/{owner}/{repo}/actions/runs/{seq}",
+      "listIn": "/api/v3/repos/{owner}/{repo}/actions/runs",
+      "fromBody": {
+        "ref": "$.ref"
+      },
+      "createStatus": 204,
+      "defaults": {
+        "id": "{{seq}}",
+        "run_number": "{{seq}}",
+        "run_attempt": 1,
+        "name": "{{workflow_id|stem|title}}",
+        "display_title": "{{workflow_id|stem|title}}",
+        "path": ".github/workflows/{{workflow_id}}",
+        "head_branch": "{{ref}}",
+        "head_sha": "{{sha}}",
+        "event": "workflow_dispatch",
+        "status": "queued",
+        "conclusion": null,
+        "jobs": [],
+        "pending_deployments": [],
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "jobs_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}/jobs",
+        "repository": {
+          "name": "{{repo}}",
+          "full_name": "{{owner}}/{{repo}}",
+          "owner": {
+            "login": "{{owner}}"
+          }
+        },
+        "actor": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "run_started_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-runs",
+      "collection": "/api/v3/repos/{owner}/{repo}/actions/runs",
+      "item": "/api/v3/repos/{owner}/{repo}/actions/runs/{seq}",
+      "defaults": {
+        "id": "{{seq}}",
+        "run_number": "{{seq}}",
+        "run_attempt": 1,
+        "name": "run {{seq}}",
+        "display_title": "run {{seq}}",
+        "path": "",
+        "head_branch": "main",
+        "head_sha": "{{sha}}",
+        "event": "push",
+        "status": "queued",
+        "conclusion": null,
+        "jobs": [],
+        "pending_deployments": [],
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "jobs_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}/jobs",
+        "repository": {
+          "name": "{{repo}}",
+          "full_name": "{{owner}}/{{repo}}",
+          "owner": {
+            "login": "{{owner}}"
+          }
+        },
+        "actor": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "run_started_at": "{{now}}"
+      },
+      "actions": [
+        {
+          "method": "GET",
+          "path": "/jobs",
+          "respondField": "jobs",
+          "wrap": {
+            "items": "jobs",
+            "count": "total_count"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/pending_deployments",
+          "respondField": "pending_deployments"
+        },
+        {
+          "method": "POST",
+          "path": "/pending_deployments",
+          "whenBody": {
+            "state": "approved"
+          },
+          "require": {
+            "status": "waiting"
+          },
+          "requireStatus": 422,
+          "requireMessage": "There are no pending deployments for this run",
+          "set": {
+            "status": "in_progress",
+            "pending_deployments": [],
+            "updated_at": "{{now}}"
+          },
+          "respond": []
+        },
+        {
+          "method": "POST",
+          "path": "/pending_deployments",
+          "whenBody": {
+            "state": "rejected"
+          },
+          "require": {
+            "status": "waiting"
+          },
+          "requireStatus": 422,
+          "requireMessage": "There are no pending deployments for this run",
+          "set": {
+            "status": "completed",
+            "conclusion": "failure",
+            "pending_deployments": [],
+            "updated_at": "{{now}}"
+          },
+          "respond": []
+        },
+        {
+          "method": "POST",
+          "path": "/cancel",
+          "status": 202,
+          "set": {
+            "status": "completed",
+            "conclusion": "cancelled",
+            "updated_at": "{{now}}"
+          },
+          "respond": {}
+        },
+        {
+          "method": "POST",
+          "path": "/rerun",
+          "status": 201,
+          "set": {
+            "status": "queued",
+            "conclusion": null,
+            "run_attempt": 2,
+            "updated_at": "{{now}}"
+          },
+          "respond": {}
+        }
+      ],
+      "listWrap": {
+        "items": "workflow_runs",
+        "count": "total_count"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "filters": {
+        "status": "status",
+        "branch": "head_branch",
+        "event": "event",
+        "head_sha": "head_sha"
+      }
+    },
+    {
+      "name": "github-runs",
+      "collection": "/api/v3/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs",
+      "item": "/api/v3/repos/{owner}/{repo}/actions/runs/{seq}",
+      "listIn": "/api/v3/repos/{owner}/{repo}/actions/runs",
+      "listWhere": {
+        "path": ".github/workflows/{{workflow_id}}"
+      },
+      "fromBody": {
+        "ref": "$.ref"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "run_number": "{{seq}}",
+        "run_attempt": 1,
+        "name": "{{workflow_id|stem|title}}",
+        "display_title": "{{workflow_id|stem|title}}",
+        "path": ".github/workflows/{{workflow_id}}",
+        "head_branch": "{{ref}}",
+        "head_sha": "{{sha}}",
+        "event": "workflow_dispatch",
+        "status": "queued",
+        "conclusion": null,
+        "jobs": [],
+        "pending_deployments": [],
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "jobs_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}/jobs",
+        "repository": {
+          "name": "{{repo}}",
+          "full_name": "{{owner}}/{{repo}}",
+          "owner": {
+            "login": "{{owner}}"
+          }
+        },
+        "actor": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "run_started_at": "{{now}}"
+      },
+      "listWrap": {
+        "items": "workflow_runs",
+        "count": "total_count"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "filters": {
+        "status": "status",
+        "branch": "head_branch",
+        "event": "event",
+        "head_sha": "head_sha"
+      }
+    },
+    {
+      "name": "github-deployments",
+      "collection": "/api/v3/repos/{owner}/{repo}/deployments",
+      "item": "/api/v3/repos/{owner}/{repo}/deployments/{seq}",
+      "fromBody": {
+        "ref": "$.ref"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "ref": "{{ref}}",
+        "sha": "{{sha}}",
+        "task": "deploy",
+        "payload": {},
+        "environment": "production",
+        "original_environment": "production",
+        "description": null,
+        "creator": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "transient_environment": false,
+        "production_environment": false,
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/deployments/{{seq}}",
+        "statuses_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/deployments/{{seq}}/statuses",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "filters": {
+        "environment": "environment",
+        "ref": "ref",
+        "sha": "sha",
+        "task": "task"
+      }
+    },
+    {
+      "name": "github-deployment-statuses",
+      "collection": "/api/v3/repos/{owner}/{repo}/deployments/{deployment_id}/statuses",
+      "item": "/api/v3/repos/{owner}/{repo}/deployments/{deployment_id}/statuses/{seq}",
+      "requireParent": "/api/v3/repos/{owner}/{repo}/deployments/{deployment_id}",
+      "fromBody": {
+        "state": "$.state"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "defaults": {
+        "id": "{{seq}}",
+        "state": "{{state}}",
+        "description": "",
+        "environment": "",
+        "log_url": "",
+        "environment_url": "",
+        "creator": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "deployment_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/deployments/{{deployment_id}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/deployments/{{deployment_id}}/statuses/{{seq}}",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-check-runs",
+      "collection": "/api/v3/repos/{owner}/{repo}/check-runs",
+      "item": "/api/v3/repos/{owner}/{repo}/check-runs/{seq}",
+      "fromBody": {
+        "name": "$.name",
+        "head_sha": "$.head_sha"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "name": "{{name}}",
+        "head_sha": "{{head_sha}}",
+        "status": "queued",
+        "conclusion": null,
+        "external_id": "",
+        "started_at": "{{now}}",
+        "completed_at": null,
+        "output": {
+          "title": null,
+          "summary": null,
+          "text": null,
+          "annotations_count": 0
+        },
+        "app": {
+          "slug": "mockapot",
+          "name": "mockapot"
+        },
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/check-runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/runs/{{seq}}"
+      },
+      "onPatch": [
+        {
+          "when": {
+            "status": "completed"
+          },
+          "set": {
+            "completed_at": "{{now}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "github-check-runs",
+      "collection": "/api/v3/repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "item": "/api/v3/repos/{owner}/{repo}/check-runs/{seq}",
+      "listIn": "/api/v3/repos/{owner}/{repo}/check-runs",
+      "listWhere": {
+        "head_sha": "{{ref}}"
+      },
+      "fromBody": {
+        "name": "$.name",
+        "head_sha": "$.head_sha"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "name": "{{name}}",
+        "head_sha": "{{head_sha}}",
+        "status": "queued",
+        "conclusion": null,
+        "external_id": "",
+        "started_at": "{{now}}",
+        "completed_at": null,
+        "output": {
+          "title": null,
+          "summary": null,
+          "text": null,
+          "annotations_count": 0
+        },
+        "app": {
+          "slug": "mockapot",
+          "name": "mockapot"
+        },
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/check-runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/runs/{{seq}}"
+      },
+      "listWrap": {
+        "items": "check_runs",
+        "count": "total_count"
+      },
+      "paginate": true,
+      "filters": {
+        "status": "status",
+        "check_name": "name"
+      }
+    },
+    {
+      "name": "github-reviews-dotcom",
+      "collection": "/repos/{owner}/{repo}/pulls/{number}/reviews",
+      "item": "/repos/{owner}/{repo}/pulls/{number}/reviews/{seq}",
+      "requireParent": "/repos/{owner}/{repo}/pulls/{number}",
+      "fromBody": {
+        "event": "$.event"
+      },
+      "valueMap": {
+        "event": {
+          "APPROVE": "APPROVED",
+          "REQUEST_CHANGES": "CHANGES_REQUESTED",
+          "COMMENT": "COMMENTED"
+        }
+      },
+      "createStatus": 200,
+      "paginate": true,
+      "defaults": {
+        "id": "{{seq}}",
+        "state": "{{event}}",
+        "body": "",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "commit_id": "{{sha}}",
+        "submitted_at": "{{now}}",
+        "pull_request_url": "http://{{host}}/repos/{{owner}}/{{repo}}/pulls/{{number}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/pull/{{number}}#pullrequestreview-{{seq}}"
+      }
+    },
+    {
+      "name": "github-runs-dotcom",
+      "collection": "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+      "item": "/repos/{owner}/{repo}/actions/runs/{seq}",
+      "listIn": "/repos/{owner}/{repo}/actions/runs",
+      "fromBody": {
+        "ref": "$.ref"
+      },
+      "createStatus": 204,
+      "defaults": {
+        "id": "{{seq}}",
+        "run_number": "{{seq}}",
+        "run_attempt": 1,
+        "name": "{{workflow_id|stem|title}}",
+        "display_title": "{{workflow_id|stem|title}}",
+        "path": ".github/workflows/{{workflow_id}}",
+        "head_branch": "{{ref}}",
+        "head_sha": "{{sha}}",
+        "event": "workflow_dispatch",
+        "status": "queued",
+        "conclusion": null,
+        "jobs": [],
+        "pending_deployments": [],
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "jobs_url": "http://{{host}}/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}/jobs",
+        "repository": {
+          "name": "{{repo}}",
+          "full_name": "{{owner}}/{{repo}}",
+          "owner": {
+            "login": "{{owner}}"
+          }
+        },
+        "actor": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "run_started_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-runs-dotcom",
+      "collection": "/repos/{owner}/{repo}/actions/runs",
+      "item": "/repos/{owner}/{repo}/actions/runs/{seq}",
+      "defaults": {
+        "id": "{{seq}}",
+        "run_number": "{{seq}}",
+        "run_attempt": 1,
+        "name": "run {{seq}}",
+        "display_title": "run {{seq}}",
+        "path": "",
+        "head_branch": "main",
+        "head_sha": "{{sha}}",
+        "event": "push",
+        "status": "queued",
+        "conclusion": null,
+        "jobs": [],
+        "pending_deployments": [],
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "jobs_url": "http://{{host}}/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}/jobs",
+        "repository": {
+          "name": "{{repo}}",
+          "full_name": "{{owner}}/{{repo}}",
+          "owner": {
+            "login": "{{owner}}"
+          }
+        },
+        "actor": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "run_started_at": "{{now}}"
+      },
+      "actions": [
+        {
+          "method": "GET",
+          "path": "/jobs",
+          "respondField": "jobs",
+          "wrap": {
+            "items": "jobs",
+            "count": "total_count"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/pending_deployments",
+          "respondField": "pending_deployments"
+        },
+        {
+          "method": "POST",
+          "path": "/pending_deployments",
+          "whenBody": {
+            "state": "approved"
+          },
+          "require": {
+            "status": "waiting"
+          },
+          "requireStatus": 422,
+          "requireMessage": "There are no pending deployments for this run",
+          "set": {
+            "status": "in_progress",
+            "pending_deployments": [],
+            "updated_at": "{{now}}"
+          },
+          "respond": []
+        },
+        {
+          "method": "POST",
+          "path": "/pending_deployments",
+          "whenBody": {
+            "state": "rejected"
+          },
+          "require": {
+            "status": "waiting"
+          },
+          "requireStatus": 422,
+          "requireMessage": "There are no pending deployments for this run",
+          "set": {
+            "status": "completed",
+            "conclusion": "failure",
+            "pending_deployments": [],
+            "updated_at": "{{now}}"
+          },
+          "respond": []
+        },
+        {
+          "method": "POST",
+          "path": "/cancel",
+          "status": 202,
+          "set": {
+            "status": "completed",
+            "conclusion": "cancelled",
+            "updated_at": "{{now}}"
+          },
+          "respond": {}
+        },
+        {
+          "method": "POST",
+          "path": "/rerun",
+          "status": 201,
+          "set": {
+            "status": "queued",
+            "conclusion": null,
+            "run_attempt": 2,
+            "updated_at": "{{now}}"
+          },
+          "respond": {}
+        }
+      ],
+      "listWrap": {
+        "items": "workflow_runs",
+        "count": "total_count"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "filters": {
+        "status": "status",
+        "branch": "head_branch",
+        "event": "event",
+        "head_sha": "head_sha"
+      }
+    },
+    {
+      "name": "github-runs-dotcom",
+      "collection": "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs",
+      "item": "/repos/{owner}/{repo}/actions/runs/{seq}",
+      "listIn": "/repos/{owner}/{repo}/actions/runs",
+      "listWhere": {
+        "path": ".github/workflows/{{workflow_id}}"
+      },
+      "fromBody": {
+        "ref": "$.ref"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "run_number": "{{seq}}",
+        "run_attempt": 1,
+        "name": "{{workflow_id|stem|title}}",
+        "display_title": "{{workflow_id|stem|title}}",
+        "path": ".github/workflows/{{workflow_id}}",
+        "head_branch": "{{ref}}",
+        "head_sha": "{{sha}}",
+        "event": "workflow_dispatch",
+        "status": "queued",
+        "conclusion": null,
+        "jobs": [],
+        "pending_deployments": [],
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/actions/runs/{{seq}}",
+        "jobs_url": "http://{{host}}/repos/{{owner}}/{{repo}}/actions/runs/{{seq}}/jobs",
+        "repository": {
+          "name": "{{repo}}",
+          "full_name": "{{owner}}/{{repo}}",
+          "owner": {
+            "login": "{{owner}}"
+          }
+        },
+        "actor": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "run_started_at": "{{now}}"
+      },
+      "listWrap": {
+        "items": "workflow_runs",
+        "count": "total_count"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "filters": {
+        "status": "status",
+        "branch": "head_branch",
+        "event": "event",
+        "head_sha": "head_sha"
+      }
+    },
+    {
+      "name": "github-deployments-dotcom",
+      "collection": "/repos/{owner}/{repo}/deployments",
+      "item": "/repos/{owner}/{repo}/deployments/{seq}",
+      "fromBody": {
+        "ref": "$.ref"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "ref": "{{ref}}",
+        "sha": "{{sha}}",
+        "task": "deploy",
+        "payload": {},
+        "environment": "production",
+        "original_environment": "production",
+        "description": null,
+        "creator": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "transient_environment": false,
+        "production_environment": false,
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/deployments/{{seq}}",
+        "statuses_url": "http://{{host}}/repos/{{owner}}/{{repo}}/deployments/{{seq}}/statuses",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "filters": {
+        "environment": "environment",
+        "ref": "ref",
+        "sha": "sha",
+        "task": "task"
+      }
+    },
+    {
+      "name": "github-deployment-statuses-dotcom",
+      "collection": "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses",
+      "item": "/repos/{owner}/{repo}/deployments/{deployment_id}/statuses/{seq}",
+      "requireParent": "/repos/{owner}/{repo}/deployments/{deployment_id}",
+      "fromBody": {
+        "state": "$.state"
+      },
+      "newestFirst": true,
+      "paginate": true,
+      "defaults": {
+        "id": "{{seq}}",
+        "state": "{{state}}",
+        "description": "",
+        "environment": "",
+        "log_url": "",
+        "environment_url": "",
+        "creator": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "deployment_url": "http://{{host}}/repos/{{owner}}/{{repo}}/deployments/{{deployment_id}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/deployments/{{deployment_id}}/statuses/{{seq}}",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-check-runs-dotcom",
+      "collection": "/repos/{owner}/{repo}/check-runs",
+      "item": "/repos/{owner}/{repo}/check-runs/{seq}",
+      "fromBody": {
+        "name": "$.name",
+        "head_sha": "$.head_sha"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "name": "{{name}}",
+        "head_sha": "{{head_sha}}",
+        "status": "queued",
+        "conclusion": null,
+        "external_id": "",
+        "started_at": "{{now}}",
+        "completed_at": null,
+        "output": {
+          "title": null,
+          "summary": null,
+          "text": null,
+          "annotations_count": 0
+        },
+        "app": {
+          "slug": "mockapot",
+          "name": "mockapot"
+        },
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/check-runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/runs/{{seq}}"
+      },
+      "onPatch": [
+        {
+          "when": {
+            "status": "completed"
+          },
+          "set": {
+            "completed_at": "{{now}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "github-check-runs-dotcom",
+      "collection": "/repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "item": "/repos/{owner}/{repo}/check-runs/{seq}",
+      "listIn": "/repos/{owner}/{repo}/check-runs",
+      "listWhere": {
+        "head_sha": "{{ref}}"
+      },
+      "fromBody": {
+        "name": "$.name",
+        "head_sha": "$.head_sha"
+      },
+      "defaults": {
+        "id": "{{seq}}",
+        "name": "{{name}}",
+        "head_sha": "{{head_sha}}",
+        "status": "queued",
+        "conclusion": null,
+        "external_id": "",
+        "started_at": "{{now}}",
+        "completed_at": null,
+        "output": {
+          "title": null,
+          "summary": null,
+          "text": null,
+          "annotations_count": 0
+        },
+        "app": {
+          "slug": "mockapot",
+          "name": "mockapot"
+        },
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/check-runs/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/runs/{{seq}}"
+      },
+      "listWrap": {
+        "items": "check_runs",
+        "count": "total_count"
+      },
+      "paginate": true,
+      "filters": {
+        "status": "status",
+        "check_name": "name"
+      }
+    },
+    {
+      "name": "github-repos",
+      "collection": "/api/v3/repos/{template_owner}/{template_repo}/generate",
+      "item": "/api/v3/repos/{owner}/{name}",
+      "fromBody": {
+        "owner": "$.owner",
+        "name": "$.name"
+      },
+      "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "R_mock{{seq}}",
+        "full_name": "{{owner}}/{{name}}",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{name}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{name}}",
+        "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
+        "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
+        "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "pushed_at": "{{now}}",
+        "template_repository": {
+          "full_name": "{{template_owner}}/{{template_repo}}",
+          "name": "{{template_repo}}"
+        }
+      },
+      "listIn": "/api/v3/orgs/{owner}/repos"
+    },
+    {
+      "name": "github-issues",
+      "collection": "/api/v3/repos/{owner}/{repo}/issues",
+      "item": "/api/v3/repos/{owner}/{repo}/issues/{seq}",
+      "seqIn": "/api/v3/repos/{owner}/{repo}/numbers",
+      "fromBody": {
+        "title": "$.title"
+      },
+      "filters": {
+        "state": "state"
+      },
+      "filterDefaults": {
+        "state": "open"
+      },
+      "paginate": true,
+      "onPatch": [
+        {
+          "when": {
+            "state": "closed"
+          },
+          "set": {
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}"
+          }
+        },
+        {
+          "when": {
+            "state": "open"
+          },
+          "set": {
+            "closed_at": null,
+            "updated_at": "{{now}}"
+          }
+        }
+      ],
+      "defaults": {
+        "id": "{{gid}}",
+        "number": "{{seq}}",
+        "title": "{{title}}",
+        "body": null,
+        "state": "open",
+        "labels": [],
+        "assignees": [],
+        "comments": 0,
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "closed_at": null,
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/issues/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{seq}}"
+      }
+    },
+    {
+      "name": "github-issue-comments",
+      "collection": "/api/v3/repos/{owner}/{repo}/issues/{number}/comments",
+      "item": "/api/v3/repos/{owner}/{repo}/issues/comments/{gid}",
+      "requireParent": [
+        "/api/v3/repos/{owner}/{repo}/pulls/{number}",
+        "/api/v3/repos/{owner}/{repo}/issues/{number}"
+      ],
+      "fromBody": {
+        "body": "$.body"
+      },
+      "paginate": true,
+      "defaults": {
+        "id": "{{gid}}",
+        "body": "{{body}}",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "issue_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/issues/{{number}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/issues/comments/{{gid}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{number}}#issuecomment-{{gid}}"
+      }
+    },
+    {
+      "name": "github-rulesets",
+      "collection": "/api/v3/repos/{owner}/{repo}/rulesets",
+      "item": "/api/v3/repos/{owner}/{repo}/rulesets/{seq}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "name": "{{name}}",
+        "target": "branch",
+        "source_type": "Repository",
+        "source": "{{owner}}/{{repo}}",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "~DEFAULT_BRANCH"
+            ],
+            "exclude": []
+          }
+        },
+        "rules": [],
+        "bypass_actors": [],
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-repos-dotcom",
+      "collection": "/repos/{template_owner}/{template_repo}/generate",
+      "item": "/repos/{owner}/{name}",
+      "fromBody": {
+        "owner": "$.owner",
+        "name": "$.name"
+      },
+      "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "R_mock{{seq}}",
+        "full_name": "{{owner}}/{{name}}",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{name}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{name}}",
+        "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
+        "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
+        "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "pushed_at": "{{now}}",
+        "template_repository": {
+          "full_name": "{{template_owner}}/{{template_repo}}",
+          "name": "{{template_repo}}"
+        }
+      },
+      "listIn": "/orgs/{owner}/repos"
+    },
+    {
+      "name": "github-issues-dotcom",
+      "collection": "/repos/{owner}/{repo}/issues",
+      "item": "/repos/{owner}/{repo}/issues/{seq}",
+      "seqIn": "/repos/{owner}/{repo}/numbers",
+      "fromBody": {
+        "title": "$.title"
+      },
+      "filters": {
+        "state": "state"
+      },
+      "filterDefaults": {
+        "state": "open"
+      },
+      "paginate": true,
+      "onPatch": [
+        {
+          "when": {
+            "state": "closed"
+          },
+          "set": {
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}"
+          }
+        },
+        {
+          "when": {
+            "state": "open"
+          },
+          "set": {
+            "closed_at": null,
+            "updated_at": "{{now}}"
+          }
+        }
+      ],
+      "defaults": {
+        "id": "{{gid}}",
+        "number": "{{seq}}",
+        "title": "{{title}}",
+        "body": null,
+        "state": "open",
+        "labels": [],
+        "assignees": [],
+        "comments": 0,
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "closed_at": null,
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/issues/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{seq}}"
+      }
+    },
+    {
+      "name": "github-issue-comments-dotcom",
+      "collection": "/repos/{owner}/{repo}/issues/{number}/comments",
+      "item": "/repos/{owner}/{repo}/issues/comments/{gid}",
+      "requireParent": [
+        "/repos/{owner}/{repo}/pulls/{number}",
+        "/repos/{owner}/{repo}/issues/{number}"
+      ],
+      "fromBody": {
+        "body": "$.body"
+      },
+      "paginate": true,
+      "defaults": {
+        "id": "{{gid}}",
+        "body": "{{body}}",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "issue_url": "http://{{host}}/repos/{{owner}}/{{repo}}/issues/{{number}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/issues/comments/{{gid}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{number}}#issuecomment-{{gid}}"
+      }
+    },
+    {
+      "name": "github-rulesets-dotcom",
+      "collection": "/repos/{owner}/{repo}/rulesets",
+      "item": "/repos/{owner}/{repo}/rulesets/{seq}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "name": "{{name}}",
+        "target": "branch",
+        "source_type": "Repository",
+        "source": "{{owner}}/{{repo}}",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "~DEFAULT_BRANCH"
+            ],
+            "exclude": []
+          }
+        },
+        "rules": [],
+        "bypass_actors": [],
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-environments",
+      "upsert": true,
+      "createStatus": 200,
+      "collection": "/api/v3/repos/{owner}/{repo}/environments",
+      "item": "/api/v3/repos/{owner}/{repo}/environments/{env}",
+      "listWrap": {
+        "items": "environments",
+        "count": "total_count"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "EN_{{gid}}",
+        "name": "{{env}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/environments/{{env}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/deployments/activity_log?environments_filter={{env}}",
+        "protection_rules": [],
+        "deployment_branch_policy": null,
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-env-branch-policies",
+      "collection": "/api/v3/repos/{owner}/{repo}/environments/{env}/deployment-branch-policies",
+      "item": "/api/v3/repos/{owner}/{repo}/environments/{env}/deployment-branch-policies/{gid}",
+      "requireParent": "/api/v3/repos/{owner}/{repo}/environments/{env}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "createStatus": 200,
+      "listWrap": {
+        "items": "branch_policies",
+        "count": "total_count"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "BP_{{gid}}",
+        "name": "{{name}}",
+        "type": "branch"
+      }
+    },
+    {
+      "name": "github-team-repos",
+      "upsert": true,
+      "createStatus": 204,
+      "collection": "/api/v3/repos/{owner}/{repo}/teams",
+      "item": "/api/v3/orgs/{org}/teams/{slug}/repos/{owner}/{repo}",
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "T_{{gid}}",
+        "slug": "{{slug}}",
+        "name": "{{slug}}",
+        "privacy": "closed",
+        "permission": "pull",
+        "organization": "{{org}}"
+      }
+    },
+    {
+      "name": "github-org-secrets",
+      "upsert": true,
+      "createStatus": 201,
+      "collection": "/api/v3/orgs/{org}/actions/secrets",
+      "item": "/api/v3/orgs/{org}/actions/secrets/{name}",
+      "listWrap": {
+        "items": "secrets",
+        "count": "total_count"
+      },
+      "defaults": {
+        "name": "{{name}}",
+        "visibility": "all",
+        "selected_repository_ids": [],
+        "selected_repositories_url": "http://{{host}}/api/v3/orgs/{{org}}/actions/secrets/{{name}}/repositories",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-org-variables",
+      "collection": "/api/v3/orgs/{org}/actions/variables",
+      "item": "/api/v3/orgs/{org}/actions/variables/{name}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "listWrap": {
+        "items": "variables",
+        "count": "total_count"
+      },
+      "defaults": {
+        "name": "{{name}}",
+        "value": "",
+        "visibility": "all",
+        "selected_repository_ids": [],
+        "selected_repositories_url": "http://{{host}}/api/v3/orgs/{{org}}/actions/variables/{{name}}/repositories",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-environments-dotcom",
+      "upsert": true,
+      "createStatus": 200,
+      "collection": "/repos/{owner}/{repo}/environments",
+      "item": "/repos/{owner}/{repo}/environments/{env}",
+      "listWrap": {
+        "items": "environments",
+        "count": "total_count"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "EN_{{gid}}",
+        "name": "{{env}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/environments/{{env}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/deployments/activity_log?environments_filter={{env}}",
+        "protection_rules": [],
+        "deployment_branch_policy": null,
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-env-branch-policies-dotcom",
+      "collection": "/repos/{owner}/{repo}/environments/{env}/deployment-branch-policies",
+      "item": "/repos/{owner}/{repo}/environments/{env}/deployment-branch-policies/{gid}",
+      "requireParent": "/repos/{owner}/{repo}/environments/{env}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "createStatus": 200,
+      "listWrap": {
+        "items": "branch_policies",
+        "count": "total_count"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "BP_{{gid}}",
+        "name": "{{name}}",
+        "type": "branch"
+      }
+    },
+    {
+      "name": "github-team-repos-dotcom",
+      "upsert": true,
+      "createStatus": 204,
+      "collection": "/repos/{owner}/{repo}/teams",
+      "item": "/orgs/{org}/teams/{slug}/repos/{owner}/{repo}",
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "T_{{gid}}",
+        "slug": "{{slug}}",
+        "name": "{{slug}}",
+        "privacy": "closed",
+        "permission": "pull",
+        "organization": "{{org}}"
+      }
+    },
+    {
+      "name": "github-org-secrets-dotcom",
+      "upsert": true,
+      "createStatus": 201,
+      "collection": "/orgs/{org}/actions/secrets",
+      "item": "/orgs/{org}/actions/secrets/{name}",
+      "listWrap": {
+        "items": "secrets",
+        "count": "total_count"
+      },
+      "defaults": {
+        "name": "{{name}}",
+        "visibility": "all",
+        "selected_repository_ids": [],
+        "selected_repositories_url": "http://{{host}}/orgs/{{org}}/actions/secrets/{{name}}/repositories",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-org-variables-dotcom",
+      "collection": "/orgs/{org}/actions/variables",
+      "item": "/orgs/{org}/actions/variables/{name}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "listWrap": {
+        "items": "variables",
+        "count": "total_count"
+      },
+      "defaults": {
+        "name": "{{name}}",
+        "value": "",
+        "visibility": "all",
+        "selected_repository_ids": [],
+        "selected_repositories_url": "http://{{host}}/orgs/{{org}}/actions/variables/{{name}}/repositories",
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    }
+  ]
+}

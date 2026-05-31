@@ -1,0 +1,67 @@
+{
+ "name": "google-analytics-admin preset: properties.list",
+ "metadata": {
+  "docs": "https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties/list",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "The Admin API quota page names no error format; this is the standard Google API error for exhausted quota (429, RESOURCE_EXHAUSTED, see https://cloud.google.com/apis/design/errors), the message text is a guess. Quotas: 1200 requests/min/project, 600/min/user, 500 user deletions/day/property. No nextPageToken: the list is one page."
+ },
+ "request": {
+  "method": "GET",
+  "host": "analyticsadmin.googleapis.com",
+  "urlPath": "/v1beta/properties"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "properties": [
+    {
+     "name": "properties/1000",
+     "propertyType": "PROPERTY_TYPE_ORDINARY",
+     "createTime": "2024-01-15T09:30:00.000Z",
+     "updateTime": "2026-11-20T14:05:12.123Z",
+     "parent": "accounts/1000",
+     "displayName": "Mock property",
+     "industryCategory": "TECHNOLOGY",
+     "timeZone": "Europe/Kyiv",
+     "currencyCode": "USD",
+     "serviceLevel": "GOOGLE_ANALYTICS_STANDARD",
+     "account": "accounts/1000"
+    },
+    {
+     "name": "properties/1001",
+     "propertyType": "PROPERTY_TYPE_ORDINARY",
+     "createTime": "2024-01-15T09:30:00.000Z",
+     "updateTime": "2026-11-20T14:05:12.123Z",
+     "parent": "accounts/1000",
+     "displayName": "Mock property 2",
+     "industryCategory": "TECHNOLOGY",
+     "timeZone": "Europe/Kyiv",
+     "currencyCode": "USD",
+     "serviceLevel": "GOOGLE_ANALYTICS_STANDARD",
+     "account": "accounts/1000"
+    }
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "jsonBody": {
+     "error": {
+      "code": 429,
+      "message": "Quota exceeded for quota metric 'Requests' and limit 'Requests per minute' of service 'analyticsadmin.googleapis.com'.",
+      "status": "RESOURCE_EXHAUSTED"
+     }
+    }
+   }
+  ]
+ }
+}

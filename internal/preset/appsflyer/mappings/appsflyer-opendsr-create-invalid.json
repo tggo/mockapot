@@ -1,0 +1,36 @@
+{
+ "name": "appsflyer preset: OpenDSR create request (access / erasure / ...): 400 without subject_request_id",
+ "priority": 3,
+ "metadata": {
+  "docs": "https://dev.appsflyer.com/hc/reference/create-opendsr-request",
+  "source": "public vendor docs, written for mockapot"
+ },
+ "request": {
+  "method": "POST",
+  "host": "hq1.appsflyer.com",
+  "urlPath": "/api/gdpr/v1/opendsr_requests",
+  "bodyPatterns": [
+   {
+    "doesNotMatch": "(?s).*\"subject_request_id\"\\s*:.*"
+   }
+  ]
+ },
+ "response": {
+  "status": 400,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "error": {
+    "code": 400,
+    "message": "Invalid subject_request_id",
+    "af_gdpr_code": "e313"
+   }
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.5
+  }
+ }
+}

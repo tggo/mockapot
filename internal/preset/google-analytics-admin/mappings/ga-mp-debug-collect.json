@@ -1,0 +1,29 @@
+{
+ "name": "google-analytics-admin preset: Measurement Protocol validation server",
+ "metadata": {
+  "docs": "https://developers.google.com/analytics/devguides/collection/protocol/ga4/validating-events",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Always answers the documented valid-event body; invalid events (NAME_INVALID etc.) are not detected."
+ },
+ "request": {
+  "method": "POST",
+  "host": "www.google-analytics.com",
+  "urlPath": "/debug/mp/collect"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "validationMessages": [
+
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 60,
+   "sigma": 0.5
+  }
+ }
+}

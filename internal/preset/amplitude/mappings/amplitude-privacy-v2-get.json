@@ -1,0 +1,51 @@
+{
+ "name": "amplitude preset: User Privacy API v2, get one deletion request",
+ "metadata": {
+  "docs": "https://amplitude.com/docs/apis/analytics/user-privacy-v2",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "The docs give a limit of 1 request per second but no 429 answer; the chaos body is a guess."
+ },
+ "request": {
+  "method": "GET",
+  "host": "privacy.amplitude.com",
+  "urlPathPattern": "/api/user-deletions/org/[^/]+/requests/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "requestId": "{{regexExtract request.path '/([^/]+)$'}}",
+   "status": "DONE",
+   "requestedAt": "2026-05-22T00:00:00Z",
+   "completedAt": 1747872000.0,
+   "idStatus": [
+    {
+     "userId": "user_1",
+     "ampId": null,
+     "status": "NOT_FOUND"
+    },
+    {
+     "userId": null,
+     "ampId": 123456789,
+     "status": "DONE"
+    }
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 120,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.005,
+    "status": 429,
+    "jsonBody": {
+     "error": "Too many requests"
+    }
+   }
+  ]
+ }
+}

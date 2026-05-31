@@ -1,0 +1,31 @@
+{
+ "name": "amplitude preset: Dashboard REST user search, no match",
+ "priority": 6,
+ "metadata": {
+  "docs": "https://amplitude.com/docs/apis/analytics/dashboard-rest",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Served when the user query parameter is missing or empty; the documented no-match body."
+ },
+ "request": {
+  "method": "GET",
+  "host": "amplitude.com",
+  "urlPath": "/api/2/usersearch"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "type": "nomatch",
+   "matches": [
+
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 250,
+   "sigma": 0.6
+  }
+ }
+}

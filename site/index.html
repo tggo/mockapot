@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mockapot: mock external APIs, run your service in isolation</title>
+<meta name="description" content="mockapot is a local mock HTTP server in one Go binary. WireMock-format stubs, OpenAPI specs, record mode, an HTTPS proxy and an optional LLM fallback that saves its answers as stubs.">
+<meta name="color-scheme" content="dark light">
+<meta property="og:title" content="mockapot: mock external APIs, run your service in isolation">
+<meta property="og:description" content="A local mock HTTP server in one Go binary: stubs, OpenAPI, record, HTTPS proxy, optional LLM fallback.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tggo.github.io/mockapot/">
+<meta property="og:image" content="https://tggo.github.io/mockapot/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="mockapot: mock any API, run your service in isolation; the dashboard with live traffic">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://tggo.github.io/mockapot/img/og.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0d10'/%3E%3Cpath d='M9 22V10l7 8 7-8v12' fill='none' stroke='%23b6e635' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">mocka<b>pot</b></a>
+    <nav aria-label="Main">
+      <a href="#chain">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#dashboard">Dashboard</a>
+      <a href="#start">Quick start</a>
+      <a class="gh" href="https://github.com/tggo/mockapot">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<div class="wrap">
+
+<div class="hero">
+  <h1>Mock the APIs your service calls.</h1>
+  <p class="lede">mockapot is a local mock HTTP server for running a service <strong>in isolation</strong>. One Go binary. Point the service at it, and every request is answered by the first source that can: a stub, saved state, an OpenAPI spec or an LLM.</p>
+
+  <div class="install">
+    <code id="install-cmd">go install github.com/tggo/mockapot/cmd/mockapot@latest</code>
+    <button class="btn cp-btn" type="button" data-copy="go install github.com/tggo/mockapot/cmd/mockapot@latest">Copy</button>
+  </div>
+  <div class="cta">
+    <a class="btn primary" href="#start">Quick start</a>
+    <a class="btn" href="https://github.com/tggo/mockapot">View on GitHub</a>
+  </div>
+  <p class="meta">MIT licensed. Needs Go 1.27+ to install; <code>git</code> only for <code>-git-store</code>.</p>
+
+  <figure class="shot">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="img/hero-traffic-light.png">
+      <img src="img/hero-traffic.png" width="1280" height="800" alt="The mockapot dashboard showing live traffic. Rows are tagged by source (stub, state, git, miss, webhook). A POST to api.stripe.com/v1/charges is open on the right: answered by a stub file, one webhook queued, received through the proxy.">
+    </picture>
+    <figcaption>The built-in dashboard at <code>/__ui/</code>: live traffic, which source answered each request, and which stub file.</figcaption>
+  </figure>
+</div>
+
+<section id="chain" aria-labelledby="chain-h">
+  <p class="kicker">HOW A REQUEST IS ANSWERED</p>
+  <h2 id="chain-h">The first source that can answer wins.</h2>
+  <p class="sub">Every request walks the same chain from the top and stops at the first hit. Hand-written stubs always beat anything generated, so you stay in control of what the service sees.</p>
+
+  <ol class="chain">
+    <li class="hit"><span class="n">stub</span><span class="d">WireMock-format file in <code>mappings/</code>. Hand-written, recorded or LLM-made.</span></li>
+    <li><span class="n">state</span><span class="d">A rule in <code>resources.json</code>: create, then read it back.</span></li>
+    <li><span class="n">git</span><span class="d"><code>git push</code> to <code>/&lt;owner&gt;/&lt;repo&gt;.git</code> just works.</span></li>
+    <li><span class="n">record</span><span class="d">Proxy to the real API and save the answer.<span class="only">-record only</span></span></li>
+    <li><span class="n">OpenAPI</span><span class="d">Operation from a spec in <code>specs/</code>: its example first.</span></li>
+    <li class="llm"><span class="n">&#9670; LLM</span><span class="d">Invents an answer and saves it as a stub.<span class="only">-llm only</span></span></li>
+    <li class="miss"><span class="n">miss</span><span class="d">404 that names the 3 nearest stubs and why each did not match.</span></li>
+  </ol>
+
+  <div class="chain-notes">
+    <p>An LLM answer is written to disk as a stub, so the next identical request ends at step 1: instant and identical. Edit or delete the file to change it.</p>
+    <p>With the LLM off, an OpenAPI operation without an example is answered with data generated from its schema, seeded by the URL so it is stable, before the chain falls to a miss.</p>
+  </div>
+</section>
+
+<section id="features" aria-labelledby="features-h">
+  <p class="kicker">FEATURES</p>
+  <h2 id="features-h">What it can stand in for.</h2>
+  <p class="sub">No framework to learn: stubs are plain JSON files you can read in a diff, and everything is also reachable over an admin HTTP API.</p>
+
+  <h3 class="group">Where answers come from</h3>
+  <div class="grid">
+
+    <article class="card">
+      <h3>WireMock-format stubs</h3>
+      <p>A supported subset of WireMock: <code>method</code>, <code>url</code>, <code>urlPath</code> and regex variants, header and query matchers (<code>equalTo</code>, <code>contains</code>, <code>matches</code>, <code>absent</code>), body patterns incl. <code>equalToJson</code>, JSONPath, XPath and GraphQL operation names. Response templating, binary bodies and <code>proxyBaseUrl</code> for partial mocking.</p>
+      <div class="code"><pre tabindex="0">{
+  "request": {
+    "method": "GET",
+    "urlPath": "/v1/users/42",
+    "headers": {"Authorization": {"matches": "Bearer .*"}}
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {"id": 42, "name": "Ada"}
+  }
+}</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>OpenAPI and Swagger specs</h3>
+      <p>Drop an OpenAPI 3 or Swagger 2 spec into <code>mocks/specs/</code> and every operation answers. The spec's example is used if there is one, otherwise data is generated from the schema, seeded by the URL so repeated calls match. An explicit example beats the LLM.</p>
+      <div class="code"><pre tabindex="0">cp petstore.yaml mocks/specs/
+mockapot -dir mocks</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>LLM fallback that saves its answers <span class="tag">&#9670; -llm</span></h3>
+      <p>For endpoints nobody wrote a stub for, a model invents a realistic response (following the spec schema when there is one) and <strong>saves it as a stub</strong>. Review the new <code>llm-*.json</code> files, fix or delete bad ones, then turn the LLM off: the run is offline and deterministic.</p>
+      <p>Works with any OpenAI-compatible endpoint (<code>LLM_BASE_URL</code>), Anthropic directly (<code>ANTHROPIC_API_KEY</code>), or a gateway such as cerber or LiteLLM in front of any model.</p>
+      <div class="code"><pre tabindex="0">export LLM_BASE_URL=http://localhost:11434
+export LLM_API_KEY= LLM_MODEL=qwen3
+mockapot -dir mocks -llm -llm-hint "Google Calendar API v3"</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Prompt stubs with group history <span class="tag">&#9670; -llm</span></h3>
+      <p>mockapot has no WireMock scenarios. Instead, describe the behaviour in words: the model sees the prompt, the last 20 requests answered by stubs of the same <code>group</code>, and the current request.</p>
+      <div class="code"><pre tabindex="0">{"group": "order-7",
+ "request": {"method": "GET", "urlPath": "/orders/7"},
+ "response": {"prompt": "status is pending until
+   POST /orders/7/approve succeeded, then done",
+   "cache": true}}</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Record mode</h3>
+      <p>Sits right after stubs: unknown requests go to the real API and the answers are saved as stubs, pinned to the request body so different POSTs to one URL get different answers. Combine with <code>-proxy</code> to record each request from the host it was meant for.</p>
+      <div class="code"><pre tabindex="0">mockapot -dir mocks -record https://api.github.com</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Stateful resources</h3>
+      <p>For APIs where a create must show up in a later read. A rule in <code>resources.json</code> makes a collection stateful: POST creates (201), GET returns it (404 before), a repeat create conflicts, list, PATCH and DELETE work. Stubs still win over rules.</p>
+      <p>Rules also describe a lifecycle: list filters and paging (<code>filters</code>, <code>paginate</code>), a wrapped list (<code>listWrap</code> gives <code>{total_count, workflow_runs}</code>), and action endpoints under an item that check and change it (<code>actions</code>: <code>PUT …/merge</code> needs <code>state: open</code> and sets <code>merged_at</code>). No code, only JSON you can read and edit.</p>
+      <div class="code"><pre tabindex="0">{"resources": [{
+  "name": "invoices",
+  "collection": "/v1/invoices",
+  "item": "/v1/invoices/{id}",
+  "fromBody": {"id": "$.id"},
+  "defaults": {"status": "draft", "created": "{{now}}"}
+}]}</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Git push endpoint</h3>
+      <p><code>git push</code> to <code>/&lt;owner&gt;/&lt;repo&gt;.git</code> works out of the box: the pack is accepted and discarded. With <code>-git-store</code>, pushes are kept in bare repos under <code>mocks/git/</code>, so you can clone them back or run <code>git log</code>.</p>
+      <div class="code"><pre tabindex="0">git push http://localhost:8080/acme/service.git main</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>GitHub preset</h3>
+      <p><code>-preset github</code> writes stateful repos and pull requests plus templated stubs for users, git blobs, trees, commits, refs, branch protection and a GraphQL fallback into your mocks dir. It never overwrites existing files, so edit freely. Serves both GHES <code>/api/v3</code> and api.github.com paths.</p>
+      <p>Stateful beyond create and get: PR merge and reviews with a <code>?state=</code> filter, Actions runs started by a workflow dispatch with approve and reject of pending deployments, deployments with statuses, and check runs per commit. Issues, comments, labels and rulesets too, and repo settings: environments with their protection rules, team access, custom properties, and which org Actions secrets and variables a repo sees. With <code>-git-store</code> the pushed repo backs the records: PRs get the real branch tips and a 422 for a missing branch, branches, compare and PR files come from git, and generating from a template copies its repo. The mock never advances a run on its own; your simulation moves it with a <code>PATCH</code>, so tests stay deterministic.</p>
+      <p>Optional <code>-preset-spec</code> adds the GHES OpenAPI spec for all other endpoints, at the cost of a 12 MB download and about 160 MB of RAM once loaded.</p>
+      <div class="code"><pre tabindex="0">mockapot -dir mocks -preset github</pre></div>
+    </article>
+
+    <article class="card wide">
+      <h3>Vendor presets: Amplitude, AppsFlyer, eSputnik, Google Analytics, Intercom, OneSignal</h3>
+      <p>Ready stubs for the analytics, attribution, CRM and push APIs services usually call: event ingestion, user and contact lookup and update, deletion and GDPR requests, push send. Written from each vendor's public API reference; every stub links the doc page it follows in <code>metadata.docs</code>. Each stub is pinned to the vendor's host for proxy mode and also written under <code>/&lt;preset&gt;/</code> for a service whose base URL points at mockapot.</p>
+      <p>Stubs carry an estimated lognormal latency and a chaos rule with the vendor's documented rate-limit answer, both inactive until you turn them on. <code>-preset intercom -preset-spec</code> adds Intercom's MIT-licensed OpenAPI spec.</p>
+      <div class="code"><pre tabindex="0">mockapot -dir mocks -preset intercom,onesignal,amplitude
+curl -X POST localhost:8080/intercom/contacts/search \
+  -H 'Authorization: Bearer test' -d '{}'</pre></div>
+    </article>
+
+    <article class="card wide">
+      <h3>Several services in one run</h3>
+      <p>One process mocks every API the service calls. Vendor presets are served under <code>/&lt;preset&gt;/</code> on one port, so each base URL just gets its prefix; GitHub keeps its own <code>/api/v3</code> paths. When only the host and port can change, <code>-preset intercom:8081</code> gives a preset its own port with the vendor's paths. When the URLs are baked into an SDK, <code>-proxy</code> keeps the real hosts and picks the stub by host. The dashboard labels each request with the preset that answered, and the filter matches it.</p>
+      <div class="code"><pre tabindex="0"># base URLs you can set
+mockapot -dir mocks -preset github,intercom,onesignal
+GITHUB_API_URL=http://localhost:8080/api/v3   # GitHub keeps its own paths
+INTERCOM_BASE_URL=http://localhost:8080/intercom
+
+# only host:port can change: a port per preset
+mockapot -dir mocks -preset intercom:8081,github:8083
+INTERCOM_BASE_URL=http://localhost:8081
+
+# URLs baked into an SDK
+mockapot -dir mocks -proxy -preset github,intercom
+HTTPS_PROXY=http://localhost:8080 SSL_CERT_FILE=mocks/ca/ca.pem ./my-service</pre></div>
+    </article>
+
+    <article class="card wide">
+      <h3>Sessions: state that survives a restart</h3>
+      <p>Every run keeps its records, pushed git repos and a log of every change on disk. A run without <code>-session</code> gets a new <code>auto-&lt;time&gt;</code> session and prints how to come back to it; <code>-session &lt;id&gt;</code> restores one, even after a kill or on another port. Save a state as a seed and start clean copies from it without a restart, instead of re-running setup scripts. The dashboard shows the active session with reset and snapshot.</p>
+      <div class="code"><pre tabindex="0">mockapot -dir mocks -preset github -session sandbox    # restore later with the same id
+B=http://localhost:8080
+curl -s -X POST $B/__admin/sessions/sandbox/snapshot -d '{"seed":"base"}'
+curl -s -X POST $B/__admin/sessions -d '{"seed":"base","session_id":"run-42"}'   # clean copy, no restart
+curl -s -X POST $B/__admin/sessions/reset                                     # back to the seed
+mockapot -dir mocks -preset github -session run-43 -seed base</pre></div>
+    </article>
+
+    <article class="card wide">
+      <h3>In Go tests, with a cassette in testdata</h3>
+      <p><code>import "github.com/tggo/mockapot"</code> serves a testdata dir on an <code>httptest</code> port. <code>go test</code> only replays and fails on a request nothing answered; <code>MOCKAPOT_RECORD=1</code> records unknown calls from the real API into testdata. <code>Redact</code> keeps tokens out of the saved stubs and puts them back on replay; <code>BeforeSave</code>, <code>BeforeLoad</code> and <code>BeforeResponse</code> hooks change stubs and answers.</p>
+      <div class="code"><pre tabindex="0">func TestCreateRepo(t *testing.T) {
+	m := mockapot.Start(t, "testdata/github",
+		mockapot.Preset("github"),
+		mockapot.Record("https://api.github.com"),      // only with MOCKAPOT_RECORD=1
+		mockapot.Redact("&lt;GITHUB_TOKEN&gt;", token),
+	)
+	client := github.NewClient(nil).WithEnterpriseURLs(m.URL+"/api/v3/", m.URL)
+	// ... the code under test ...
+	m.AssertCalled(t, "POST", "/api/v3/orgs/acme/repos")
+}</pre></div>
+    </article>
+
+  </div>
+
+  <h3 class="group" style="margin-top:3rem">Run the service unchanged</h3>
+  <div class="grid">
+
+    <article class="card wide">
+      <h3>HTTPS proxy mode with a per-install CA</h3>
+      <p>When a base URL is not configurable, or the SDK insists on <code>https://</code>, keep the real URLs. Start with <code>-proxy</code>, give the service <code>HTTPS_PROXY</code> and trust the CA mockapot generates on first start. A stub can be pinned to a host with <code>"host": "api.stripe.com"</code>, so one mocks dir serves several APIs. Recipes for curl, Go, Node, Python, Java and Docker are in the <a href="https://github.com/tggo/mockapot/blob/main/docs/proxy-mode.md">proxy mode guide</a>.</p>
+      <div class="code"><pre tabindex="0">mockapot -dir mocks -proxy
+curl -x http://localhost:8080 --cacert mocks/ca/ca.pem https://api.stripe.com/v1/charges</pre></div>
+      <p class="warn"><strong>Never use a CA someone else published.</strong> Whoever holds a CA's private key can read the traffic of everyone who trusts it. The CA is made per install, stays on your machine, and <code>mocks/ca/</code> carries its own <code>.gitignore</code>. Trust it only for the process under test, never system-wide.</p>
+    </article>
+
+    <article class="card">
+      <h3>Realistic latency</h3>
+      <p>A fixed, uniform or lognormal delay per stub. Lognormal gives the long tail real APIs have: most answers near the median, a few much slower. <code>-latency off</code> keeps unit tests fast, <code>real</code> uses the stub values, <code>x3</code> slows everything down; it can also be switched at runtime.</p>
+      <div class="code"><pre tabindex="0">"delayDistribution": {"type": "lognormal",
+  "median": 100, "sigma": 0.4}
+mockapot -dir mocks -latency x3</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Chaos at a rate</h3>
+      <p>Retries, backoff and circuit breakers only get tested when failures happen. A stub lists failures with a rate: a 429 with <code>Retry-After</code>, a 503, a connection reset or fault, a hang until the client gives up. Off unless started with <code>-chaos</code>; <code>-chaos-seed</code> repeats the same sequence. Chaos answers are marked in the journal and dashboard.</p>
+      <div class="code"><pre tabindex="0">"chaos": [
+  {"rate": 0.02, "status": 429,
+   "headers": {"Retry-After": "2"}},
+  {"rate": 0.005, "fault": "CONNECTION_RESET_BY_PEER"},
+  {"rate": 0.001, "hang": true}]</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Faults</h3>
+      <p>Always-on network faults for timeout and retry tests: <code>CONNECTION_RESET_BY_PEER</code>, <code>EMPTY_RESPONSE</code>, <code>MALFORMED_RESPONSE_CHUNK</code>, <code>RANDOM_DATA_THEN_CLOSE</code>. A fault is journaled with status 0.</p>
+      <div class="code"><pre tabindex="0">"response": {"fault": "EMPTY_RESPONSE"}</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Webhooks</h3>
+      <p>A stub can call the service back after its answer is sent, such as a Stripe event or a CI callback. URL, headers and body are templated from the triggering request; the delay is fixed or uniform. Each call is its own journal entry.</p>
+      <div class="code"><pre tabindex="0">"serveEventListeners": [{"name": "webhook",
+  "parameters": {
+    "url": "http://localhost:3000/webhooks/stripe",
+    "jsonBody": {"type": "charge.succeeded"},
+    "delay": {"type": "fixed", "milliseconds": 500}
+}}]</pre></div>
+    </article>
+
+  </div>
+
+  <h3 class="group" style="margin-top:3rem">Deploy it for test environments and load tests</h3>
+  <div class="grid">
+
+    <article class="card wide">
+      <h3>Serve mode, Docker and Kubernetes</h3>
+      <p><code>-serve</code> answers from stubs, specs and presets only: no LLM, no recording, admin writes need <code>-admin-token</code>. It has <code>/__health</code> and <code>/__ready</code> probes, Prometheus metrics on <code>/__metrics</code>, journal sampling for long runs, and drains in-flight requests on SIGTERM. The image is published on GHCR; the repo has a Kubernetes example with stubs in a ConfigMap.</p>
+      <div class="code"><pre tabindex="0">docker run -p 8080:8080 -v $PWD/mocks:/mocks:ro ghcr.io/tggo/mockapot</pre></div>
+    </article>
+
+    <article class="card wide">
+      <h3>Fast enough to load-test against</h3>
+      <p>About 48&nbsp;000 requests per second on one CPU core with p99 under 3&nbsp;ms, and memory that stays flat (20–36&nbsp;MB) through 10- and 30-minute soak runs. Compiled patterns are cached, so a thousand regex stubs still match in tens of microseconds. Scripts and numbers are in <a href="https://github.com/tggo/mockapot/blob/main/docs/performance.md">docs/performance.md</a>.</p>
+    </article>
+
+  </div>
+
+  <h3 class="group" style="margin-top:3rem">See and check what the service did</h3>
+  <div class="grid">
+
+    <article class="card">
+      <h3>Request verification API</h3>
+      <p>WireMock-style checks over the journal: post a request pattern and get a count, or the matching entries. <code>/requests/unmatched</code> lists everything no source answered. Unknown keys in a pattern are a 400, never "match everything".</p>
+      <div class="code"><pre tabindex="0">curl -s -X POST localhost:8080/__admin/requests/count \
+  -d '{"method":"POST","urlPath":"/v1/charges"}'
+# {"count":2,"scanned":5}</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>HAR import and export</h3>
+      <p>Turn a capture from Chrome DevTools, mitmproxy or Charles into stubs, one per call, or export the journal as HAR 1.2 and open it in those same tools.</p>
+      <div class="code"><pre tabindex="0">mockapot -dir mocks -import-har capture.har
+curl localhost:8080/__admin/requests.har -o run.har</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Miss hints</h3>
+      <p>A 404 is never silent. It lists up to three stubs that almost matched, closest first, with the reasons: path, method, header, query, body or host. Usually the fix is one character in an existing stub. The same hints land in the journal and the dashboard.</p>
+      <div class="code"><pre tabindex="0">"nearest": [{
+  "stub": "api-get-v1-users-42.json",
+  "distance": 6,
+  "why": ["header Authorization: missing"]
+}]</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Dashboard</h3>
+      <p>Live traffic over SSE, request and response headers and bodies, timings including LLM milliseconds, a stubs tab with &ldquo;pin as stub&rdquo;, resources, and an LLM on/off switch. Every request is also appended to <code>requests.jsonl</code>.</p>
+      <p><a href="#dashboard">See screenshots below.</a></p>
+    </article>
+
+    <article class="card wide">
+      <h3>Agent-friendly: <code>/llm.md</code> and a Claude Code skill</h3>
+      <p>Everything a human sees in the dashboard, an agent can read and change over HTTP. <code>GET /llm.md</code> serves a guide for agents with the instance's live state filled in: base URL, mode, stubs loaded, request counts. The repo also ships <code>skill/SKILL.md</code>, a Claude Code skill: symlink the folder into <code>~/.claude/skills/mockapot/</code>.</p>
+      <div class="code"><pre tabindex="0">curl localhost:8080/llm.md
+ln -s "$PWD/skill" ~/.claude/skills/mockapot</pre></div>
+    </article>
+
+  </div>
+</section>
+
+<section id="dashboard" aria-labelledby="dash-h">
+  <p class="kicker">DASHBOARD</p>
+  <h2 id="dash-h">Open <code>/__ui/</code> and watch the service work.</h2>
+  <p class="sub">Screenshots from a real instance run with the GitHub preset, proxy mode and a HAR import, after a few dozen calls. Nothing is retouched.</p>
+
+  <div class="shots">
+    <figure class="f big">
+      <img src="img/miss-hints.png" width="1280" height="800" loading="lazy" alt="Dashboard with a missed GET /v1/users/42 selected. The inspector lists the three nearest stubs and why each did not match, for example: header Authorization: missing.">
+      <figcaption><strong>A miss, explained.</strong> The request had no Authorization header, so the nearest stub is one header away. &ldquo;Pin as stub&rdquo; turns any request into a stub.</figcaption>
+    </figure>
+    <figure class="f">
+      <img src="img/stubs.png" width="1280" height="800" loading="lazy" alt="The stubs tab listing stub files with method, status and path, each with a delete button, plus Pin host, Import HAR and Reload from disk.">
+      <figcaption><strong>Stubs.</strong> View, add and delete; hand-written, HAR-imported and preset stubs side by side.</figcaption>
+    </figure>
+    <figure class="f">
+      <img src="img/resources.png" width="1280" height="800" loading="lazy" alt="The resources tab showing stateful rules for GitHub repos and pulls and an invoices rule, with the items created so far.">
+      <figcaption><strong>Resources.</strong> Stateful rules and the items created so far, with a one-click state reset.</figcaption>
+    </figure>
+  </div>
+  <p class="keys">Keys: <kbd>/</kbd> filter, <kbd>j</kbd> <kbd>k</kbd> move, <kbd>t</kbd> <kbd>s</kbd> <kbd>e</kbd> switch view, <kbd>p</kbd> pause, <kbd>l</kbd> LLM.</p>
+</section>
+
+<section id="start" aria-labelledby="start-h">
+  <p class="kicker">QUICK START</p>
+  <h2 id="start-h">From zero to a mocked API in a minute.</h2>
+  <p class="sub">No LLM key needed for any of this.</p>
+
+  <ol class="steps">
+    <li>
+      <h3>Install</h3>
+      <div class="code"><pre class="has-cp" tabindex="0">go install github.com/tggo/mockapot/cmd/mockapot@latest</pre><button class="cp" type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Start it</h3>
+      <p>Stubs, specs and state live in the <code>-dir</code> folder (default <code>mocks</code>). It listens on <code>127.0.0.1:8080</code>.</p>
+      <div class="code"><pre class="has-cp" tabindex="0">mockapot -dir mocks</pre><button class="cp" type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Add a stub and call it</h3>
+      <div class="code"><pre class="has-cp" tabindex="0">curl -X POST localhost:8080/__admin/mappings \
+  -d '{"request":{"method":"GET","urlPath":"/v1/users/42"},"response":{"status":200,"jsonBody":{"id":42,"name":"Ada"}}}'
+
+curl localhost:8080/v1/users/42</pre><button class="cp" type="button">Copy</button></div>
+    </li>
+    <li>
+      <h3>Point your service at it</h3>
+      <p>Set the external API's base URL to <code>http://localhost:8080</code>, then open <a href="#dashboard"><code>http://localhost:8080/__ui/</code></a> to see what it sent. Requests nothing answers show up as misses with hints. Or skip the base URL change and use <a href="#features">proxy mode</a>.</p>
+    </li>
+  </ol>
+</section>
+
+<section id="docs" aria-labelledby="docs-h">
+  <p class="kicker">DOCS</p>
+  <h2 id="docs-h">Read more.</h2>
+  <div class="links">
+    <a href="https://github.com/tggo/mockapot/blob/main/README.md"><span class="t">README</span><span class="d">Sources, flags, supported WireMock subset, admin API table.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/proxy-mode.md"><span class="t">Proxy mode</span><span class="d">Trusting the CA in curl, Go, Node, Python, Java and Docker.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/several-services.md"><span class="t">Several services</span><span class="d">Path prefixes, a port per preset, proxy mode, host-pinned stubs.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/sessions.md"><span class="t">Sessions and seeds</span><span class="d">State that survives a restart, a log of every change, clean copies from a saved seed.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/go-tests.md"><span class="t">Go tests</span><span class="d"><code>mockapot.Start(t, "testdata/...")</code>: replay in <code>go test</code>, record with <code>MOCKAPOT_RECORD=1</code>.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/vendor-presets.md"><span class="t">Vendor presets</span><span class="d">Endpoints, doc links, latency estimates and chaos profiles per vendor.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/deploy.md"><span class="t">Deploy</span><span class="d"><code>-serve</code>, probes, metrics, Docker and Kubernetes.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/performance.md"><span class="t">Performance</span><span class="d">Load and soak scripts, measured RPS and latency.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/github-preset.md"><span class="t">GitHub preset</span><span class="d">Research notes and measurements behind <code>-preset github</code>.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/internal/server/llms.md"><span class="t">Agent guide</span><span class="d">The source of <code>/llm.md</code>: chain, admin API, recipes, rules for agents.</span></a>
+  </div>
+</section>
+
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>mockapot is open source under the <a href="https://github.com/tggo/mockapot/blob/main/LICENSE">MIT license</a>.</p>
+    <p><a href="https://github.com/tggo/mockapot">github.com/tggo/mockapot</a></p>
+  </div>
+</footer>
+
+<script>
+// Copy buttons: the hero button carries its text; code-block buttons copy the sibling <pre>.
+document.querySelectorAll('.cp-btn, .cp').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var text = b.dataset.copy || b.previousElementSibling.textContent;
+    var done = function () { var o = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = o; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+  });
+});
+</script>
+</body>
+</html>

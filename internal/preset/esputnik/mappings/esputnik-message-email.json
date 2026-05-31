@@ -1,0 +1,41 @@
+{
+ "name": "esputnik preset: send an email message",
+ "metadata": {
+  "docs": "https://docs.esputnik.com/reference/sendemail-1",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "eSputnik documents the 429 message \"System limit reached\" but no body format and no Retry-After / rate-limit headers; text/plain is a guess. Documented: \"results\" is an object for one recipient and an array for several; the stub always answers the single-recipient object for the first address. Single sends are limited to 100 per hour (403 over the limit); not simulated."
+ },
+ "request": {
+  "method": "POST",
+  "host": "esputnik.com",
+  "urlPath": "/api/v1/message/email"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "results": {
+    "locator": "{{jsonPath request.body '$.emails[0]'}}",
+    "status": "OK",
+    "requestId": "{{uuid}}"
+   }
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 200,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "body": "System limit reached",
+    "headers": {
+     "Content-Type": "text/plain"
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,32 @@
+{
+ "name": "amplitude preset: User Privacy API v2, 400 when no ids are given",
+ "priority": 3,
+ "metadata": {
+  "docs": "https://amplitude.com/docs/apis/analytics/user-privacy-v2",
+  "source": "public vendor docs, written for mockapot"
+ },
+ "request": {
+  "method": "POST",
+  "host": "privacy.amplitude.com",
+  "urlPathPattern": "/api/user-deletions/org/[^/]+/requests",
+  "bodyPatterns": [
+   {
+    "doesNotMatch": "(?s).*\"(amplitudeIds|userIds)\"\\s*:.*"
+   }
+  ]
+ },
+ "response": {
+  "status": 400,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "error": "at least one amplitudeId or userId must be provided"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 200,
+   "sigma": 0.5
+  }
+ }
+}

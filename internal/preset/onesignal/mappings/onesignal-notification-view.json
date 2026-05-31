@@ -1,0 +1,70 @@
+{
+ "name": "onesignal preset: view notification",
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/view-notification",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Limits: create/cancel notification 150 req/s/app free (6000 paid); users and subscriptions 1000 req/s/app; view endpoints 1 req/s/app (https://documentation.onesignal.com/reference/rate-limits). The Retry-After header is always sent per the docs; the 5 s value is an estimate. The stats are fixed; View endpoints are limited to 1 req/s/app on the real API."
+ },
+ "request": {
+  "method": "GET",
+  "host": "api.onesignal.com",
+  "urlPathPattern": "/notifications/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "id": "{{regexExtract request.path '/([^/]+)$'}}",
+   "app_id": "{{request.query.app_id}}",
+   "successful": 10,
+   "failed": 0,
+   "errored": 0,
+   "converted": 1,
+   "received": 8,
+   "remaining": 0,
+   "queued_at": 1733300000,
+   "send_after": 1733300000,
+   "completed_at": 1733300005,
+   "platform_delivery_stats": {
+    "android": {
+     "successful": 10,
+     "errored": 0,
+     "failed": 0,
+     "converted": 1,
+     "received": 8
+    }
+   },
+   "contents": {
+    "en": "Mock message"
+   },
+   "headings": {
+    "en": "Mock title"
+   },
+   "included_segments": [
+    "Subscribed Users"
+   ],
+   "canceled": false
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 120,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "Retry-After": "5"
+    },
+    "jsonBody": {
+     "errors": [
+      "API rate limit exceeded"
+     ]
+    }
+   }
+  ]
+ }
+}

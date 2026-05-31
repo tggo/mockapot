@@ -1,0 +1,141 @@
+{
+ "name": "intercom preset: update contact",
+ "metadata": {
+  "docs": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/contacts/updatecontact",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Rate limit: 10,000 calls/min/app (167 per 10 s window), see https://developers.intercom.com/docs/references/rest-api/errors/rate-limiting . The 429 body shape is the standard error.list; the docs show only the code and message text. The reset header is a fixed example value. Shapes follow the MIT-licensed Intercom OpenAPI description 2.14. Echoes the fields sent in the update; fields not sent come back empty."
+ },
+ "request": {
+  "method": "PUT",
+  "host": "api.intercom.io",
+  "urlPathPattern": "/contacts/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "type": "contact",
+   "id": "{{regexExtract request.path '/([^/]+)$'}}",
+   "workspace_id": "mockws01",
+   "external_id": "{{jsonPath request.body '$.external_id'}}",
+   "role": "user",
+   "email": "{{jsonPath request.body '$.email'}}",
+   "phone": null,
+   "name": "{{jsonPath request.body '$.name'}}",
+   "avatar": null,
+   "owner_id": null,
+   "social_profiles": {
+    "type": "list",
+    "data": [
+
+    ]
+   },
+   "has_hard_bounced": false,
+   "marked_email_as_spam": false,
+   "unsubscribed_from_emails": false,
+   "created_at": 1734537437,
+   "updated_at": 1734537437,
+   "signed_up_at": null,
+   "last_seen_at": null,
+   "last_replied_at": null,
+   "last_contacted_at": null,
+   "last_email_opened_at": null,
+   "last_email_clicked_at": null,
+   "language_override": null,
+   "browser": null,
+   "browser_version": null,
+   "browser_language": null,
+   "os": null,
+   "location": {
+    "type": "location",
+    "country": null,
+    "region": null,
+    "city": null,
+    "country_code": null,
+    "continent_code": null
+   },
+   "custom_attributes": {
+   },
+   "tags": {
+    "type": "list",
+    "data": [
+
+    ],
+    "url": "/contacts/{{regexExtract request.path '/([^/]+)$'}}/tags",
+    "total_count": 0,
+    "has_more": false
+   },
+   "notes": {
+    "type": "list",
+    "data": [
+
+    ],
+    "url": "/contacts/{{regexExtract request.path '/([^/]+)$'}}/notes",
+    "total_count": 0,
+    "has_more": false
+   },
+   "companies": {
+    "type": "list",
+    "data": [
+
+    ],
+    "url": "/contacts/{{regexExtract request.path '/([^/]+)$'}}/companies",
+    "total_count": 0,
+    "has_more": false
+   },
+   "opted_out_subscription_types": {
+    "type": "list",
+    "data": [
+
+    ],
+    "url": "/contacts/{{regexExtract request.path '/([^/]+)$'}}/subscriptions",
+    "total_count": 0,
+    "has_more": false
+   },
+   "opted_in_subscription_types": {
+    "type": "list",
+    "data": [
+
+    ],
+    "url": "/contacts/{{regexExtract request.path '/([^/]+)$'}}/subscriptions",
+    "total_count": 0,
+    "has_more": false
+   },
+   "utm_campaign": null,
+   "utm_content": null,
+   "utm_medium": null,
+   "utm_source": null,
+   "utm_term": null,
+   "referrer": null,
+   "enabled_push_messaging": null
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 180,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "X-RateLimit-Limit": "167",
+     "X-RateLimit-Remaining": "0",
+     "X-RateLimit-Reset": "1487332520"
+    },
+    "jsonBody": {
+     "type": "error.list",
+     "request_id": "45b30bd1-75d2-40cc-bb39-74ac133a2836",
+     "errors": [
+      {
+       "code": "rate_limit_exceeded",
+       "message": "Exceeded rate limit of 167 in 10_seconds"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

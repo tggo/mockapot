@@ -1,0 +1,37 @@
+{
+ "name": "esputnik preset: bulk add or update contacts (async)",
+ "metadata": {
+  "docs": "https://docs.esputnik.com/docs/api-methods-for-add-contacts",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "eSputnik documents the 429 message \"System limit reached\" but no body format and no Retry-After / rate-limit headers; text/plain is a guess. The page names asyncSessionId and failedContacts but shows no full response; asyncSessionId as a UUID string is a guess."
+ },
+ "request": {
+  "method": "POST",
+  "host": "esputnik.com",
+  "urlPath": "/api/v1/contacts"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "asyncSessionId": "{{uuid}}"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 180,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "body": "System limit reached",
+    "headers": {
+     "Content-Type": "text/plain"
+    }
+   }
+  ]
+ }
+}

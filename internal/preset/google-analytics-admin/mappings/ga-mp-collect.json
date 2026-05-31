@@ -1,0 +1,25 @@
+{
+ "name": "google-analytics-admin preset: Measurement Protocol collect",
+ "metadata": {
+  "docs": "https://developers.google.com/analytics/devguides/collection/protocol/ga4/reference",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "The docs say only that a 2xx is returned for a received request and never an error for a bad payload; 204 is from experience (UNVERIFIED in the docs). No rate limit is documented, so there is no chaos rule."
+ },
+ "request": {
+  "method": "POST",
+  "host": "www.google-analytics.com",
+  "urlPath": "/mp/collect"
+ },
+ "response": {
+  "status": 204,
+  "transformers": [
+   "response-template"
+  ],
+  "body": "",
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 40,
+   "sigma": 0.5
+  }
+ }
+}

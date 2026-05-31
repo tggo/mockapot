@@ -1,0 +1,38 @@
+{
+ "name": "appsflyer preset: S2S in-app event (API v3)",
+ "metadata": {
+  "docs": "https://dev.appsflyer.com/hc/reference/s2s-events-api3-post",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "AppsFlyer documents NO rate limit and no 429 for S2S events; the chaos rule is the documented 500 answer instead. Per the docs a 200 does not prove the event was stored (e.g. an iOS app id without the id prefix); the stub does not check that."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api3.appsflyer.com",
+  "urlPathPattern": "/inappevent/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "text/plain"
+  },
+  "transformers": [
+   "response-template"
+  ],
+  "body": "OK",
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 70,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.005,
+    "status": 500,
+    "body": "Internal Server Error",
+    "headers": {
+     "Content-Type": "text/plain"
+    }
+   }
+  ]
+ }
+}

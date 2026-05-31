@@ -1,0 +1,43 @@
+{
+ "name": "onesignal preset: create subscription for a user",
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/create-subscription",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Limits: create/cancel notification 150 req/s/app free (6000 paid); users and subscriptions 1000 req/s/app; view endpoints 1 req/s/app (https://documentation.onesignal.com/reference/rate-limits). The Retry-After header is always sent per the docs; the 5 s value is an estimate. Documented 200 with {} for a new subscription; the 202 transfer case is not simulated."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api.onesignal.com",
+  "urlPathPattern": "/apps/[^/]+/users/by/[^/]+/[^/]+/subscriptions"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "Retry-After": "5"
+    },
+    "jsonBody": {
+     "errors": [
+      {
+       "code": "Rate Limit Exceeded",
+       "title": "API rate limit exceeded"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

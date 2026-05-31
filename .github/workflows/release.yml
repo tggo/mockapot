@@ -1,0 +1,54 @@
+name: Release
+
+# On a tag v*: test, build binaries for linux/darwin/windows (amd64, arm64),
+# and publish a GitHub release with them, SHA256SUMS and the notes in
+# docs/releases/<tag>.md. The Docker image for the tag comes from docker.yml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - name: build
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME}"
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            name="mockapot_${tag#v}_${os}_${arch}"
+            bin=mockapot; [ "$os" = windows ] && bin=mockapot.exe
+            mkdir -p "build/$name"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=${tag}" -o "build/$name/$bin" ./cmd/mockapot
+            cp LICENSE README.md "build/$name/"
+            if [ "$os" = windows ]; then
+              (cd build && zip -qr "../dist/$name.zip" "$name")
+            else
+              tar -C build -czf "dist/$name.tar.gz" "$name"
+            fi
+          done
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: check the linux binary reports the tag
+        run: |
+          tar -xzf "dist/mockapot_${GITHUB_REF_NAME#v}_linux_amd64.tar.gz" -C /tmp
+          /tmp/mockapot_${GITHUB_REF_NAME#v}_linux_amd64/mockapot -version 2>&1 | grep -x "mockapot ${GITHUB_REF_NAME}"
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          test -f "$notes" || { echo "missing $notes"; exit 1; }
+          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "mockapot ${GITHUB_REF_NAME}" --notes-file "$notes" $pre
