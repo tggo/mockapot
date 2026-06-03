@@ -44,12 +44,21 @@ func (x *Git) Tip(branch string) (string, bool) {
 }
 
 // Default is the branch HEAD names ("main" for a repo made by a push here).
+// When that branch does not exist (a repo whose first push was another branch,
+// HEAD still unborn on main) HEAD is moved to the earliest pushed branch.
 func (x *Git) Default() string {
 	b, err := x.g.git(nil, "symbolic-ref", "--short", "HEAD")
 	if err != nil {
 		return "main"
 	}
-	return b
+	if _, ok := x.Tip(b); ok {
+		return b
+	}
+	out, err := x.g.git(nil, "for-each-ref", "--sort=creatordate", "--count=1", "--format=%(refname:short)", "refs/heads/")
+	if err != nil || out == "" || x.SetDefault(out) != nil {
+		return b
+	}
+	return out
 }
 
 // SetDefault points HEAD at a branch that exists.

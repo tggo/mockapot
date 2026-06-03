@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -204,7 +205,7 @@ func TestGitHubGraphQLOtherQueryStaysStub(t *testing.T) {
 	if e := s.Journal.List("", 1)[0]; e.Source != "stub" {
 		t.Errorf("source %q", e.Source)
 	}
-	if _, _, _, _, _, _, ok := gqlRepoQuery([]byte(`{"query":"{ viewer { login } }"}`)); ok {
+	if _, ok := gqlRepoQuery([]byte(`{"query":"{ viewer { login } }"}`)); ok {
 		t.Error("viewer query recognised")
 	}
 }
@@ -219,4 +220,81 @@ func FuzzGQLRepoQuery(f *testing.F) {
 func gqlBodyF(q string) string {
 	b, _ := json.Marshal(map[string]any{"query": q, "variables": map[string]any{"org": "o", "catalogPathRef": "HEAD:c.yaml", "repositoriesPageSize": 5}})
 	return string(b)
+}
+
+// First push went to "trunk" only: the bare repo's HEAD is still unborn on
+// main, but the default branch and HEAD:catalog-info.yaml must follow trunk.
+func TestGitHubGraphQLTrunkOnlyPush(t *testing.T) {
+	s, root := githubGitServer(t)
+	bare := filepath.Join(root, "mock-org", "svc.git")
+	must(t, os.MkdirAll(filepath.Dir(bare), 0o755))
+	gitRun(t, root, "init", "--bare", "-q", "-b", "main", bare)
+	wt := t.TempDir()
+	gitRun(t, wt, "init", "-q", "-b", "trunk")
+	must(t, os.WriteFile(filepath.Join(wt, "catalog-info.yaml"), []byte("kind: Component\n"), 0o644))
+	gitRun(t, wt, "add", ".")
+	gitRun(t, wt, "commit", "-q", "-m", "init")
+	gitRun(t, wt, "push", "-q", bare, "trunk")
+
+	n := list(gqlRepos(t, s, "/graphql", "mock-org", "HEAD:catalog-info.yaml", "", 25)["nodes"])[0].(map[string]any)
+	if obj(n["defaultBranchRef"])["name"] != "trunk" {
+		t.Errorf("defaultBranchRef: %v", n)
+	}
+	if obj(n["catalogInfoFile"])["text"] != "kind: Component\n" {
+		t.Errorf("catalogInfoFile: %v", n)
+	}
+}
+
+// organization(login:) answers under "organization" (or its alias), and the
+// arguments of repositories() may come in any order.
+func TestGitHubGraphQLOrganizationFormAnyArgOrder(t *testing.T) {
+	s := githubServer(t)
+	ghCall(t, s, "POST", "/orgs/mock-org/repos", `{"name":"a"}`, 201)
+	for _, c := range []struct{ field, key string }{
+		{`organization(login: "mock-org")`, "organization"},
+		{`repositoryOwner(login: "mock-org")`, "repositoryOwner"},
+		{`org: organization(login: "mock-org")`, "org"},
+	} {
+		q := `query { ` + c.field + ` { repositories(orderBy: {field: NAME, direction: ASC}, first: 1) {
+			nodes { name catalogInfoFile: object(expression: "HEAD:catalog-info.yaml") { __typename } }
+			pageInfo { hasNextPage endCursor } } } }`
+		w := do(s, "POST", "/graphql", gqlBody(t, q, nil))
+		var got map[string]any
+		must(t, json.Unmarshal(w.Body.Bytes(), &got))
+		repos := obj(obj(obj(got["data"])[c.key])["repositories"])
+		if len(list(repos["nodes"])) != 1 || obj(list(repos["nodes"])[0])["name"] != "a" {
+			t.Errorf("%s: %s", c.field, w.Body.String())
+		}
+		if e := s.Journal.List("", 1)[0]; e.Source == "stub" {
+			t.Errorf("%s: fell to the stub", c.field)
+		}
+	}
+}
+
+// A bad cursor or page size is a GraphQL error (HTTP 200), not page one.
+func TestGitHubGraphQLBadArguments(t *testing.T) {
+	s := githubServer(t)
+	ghCall(t, s, "POST", "/orgs/mock-org/repos", `{"name":"a"}`, 201)
+	enc := func(x string) string { return base64.StdEncoding.EncodeToString([]byte(x)) }
+	for name, c := range map[string]struct {
+		cursor string
+		size   int
+	}{
+		"not base64":   {"%%%", 25},
+		"no prefix":    {enc("1"), 25},
+		"negative":     {enc("o:-1"), 25},
+		"out of range": {enc("o:99"), 25},
+		"first zero":   {"", 0},
+		"first 101":    {"", 101},
+	} {
+		vars := map[string]any{"org": "mock-org", "catalogPathRef": "HEAD:x.yaml", "repositoriesPageSize": c.size, "cursor": nil}
+		if c.cursor != "" {
+			vars["cursor"] = c.cursor
+		}
+		got := obj(ghCall(t, s, "POST", "/graphql", gqlBody(t, backstageRepoQuery, vars), 200))
+		errs, _ := got["errors"].([]any)
+		if len(errs) != 1 || obj(errs[0])["message"] == "" || got["data"] != nil {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
 }

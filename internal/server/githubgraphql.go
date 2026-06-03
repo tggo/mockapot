@@ -29,8 +29,10 @@ import (
 )
 
 var (
-	reGQLOwner = regexp.MustCompile(`(?:repositoryOwner|organization)\(\s*login:\s*(\$\w+|"[^"]*")\s*\)`)
-	reGQLRepos = regexp.MustCompile(`\brepositories\((\s*(?:first|after):[^)]*)\)`) // not the operation name "query repositories($org..."
+	// [1] alias (optional), [2] field asked (repositoryOwner or organization), [3] login
+	reGQLOwner = regexp.MustCompile(`(?:(\w+)\s*:\s*)?\b(repositoryOwner|organization)\(\s*login:\s*(\$\w+|"[^"]*")\s*\)`)
+	// arguments in any order; needs first: or after: so it is not the operation name "query repositories($org..."
+	reGQLRepos = regexp.MustCompile(`\brepositories\(([^)]*\b(?:first|after)\s*:[^)]*)\)`)
 	reGQLFile  = regexp.MustCompile(`catalogInfoFile:\s*object\(\s*expression:\s*(\$\w+|"[^"]*")\s*\)`)
 	reGQLFirst = regexp.MustCompile(`\bfirst:\s*(\$\w+|\d+)`)
 	reGQLAfter = regexp.MustCompile(`\bafter:\s*(\$\w+|"[^"]*")`)
@@ -50,9 +52,18 @@ func gqlArg(tok string, vars map[string]any) any {
 	return float64(n)
 }
 
-// gqlRepoQuery reads the repositories query: owner, "ref:path" of the
-// catalog file, page size and cursor. ok is false for any other query.
-func gqlRepoQuery(body []byte) (owner, ref, file, cursor string, first int, withTotal, ok bool) {
+// gqlRepoReq is the repositories query as read from the request.
+type gqlRepoReq struct {
+	owner, ref, file string
+	key              string // response key of the owner: its alias, else repositoryOwner/organization
+	cursor           string
+	first            int
+	badFirst         bool // first: given but not 1..100
+	withTotal        bool
+}
+
+// gqlRepoQuery reads the repositories query. ok is false for any other query.
+func gqlRepoQuery(body []byte) (q gqlRepoReq, ok bool) {
 	var in struct {
 		Query     string
 		Variables map[string]any
@@ -64,19 +75,41 @@ func gqlRepoQuery(body []byte) (owner, ref, file, cursor string, first int, with
 	if mo == nil || mr == nil || mf == nil {
 		return
 	}
-	owner, _ = gqlArg(mo[1], in.Variables).(string)
+	q.owner, _ = gqlArg(mo[3], in.Variables).(string)
+	q.key = mo[2]
+	if mo[1] != "" {
+		q.key = mo[1]
+	}
 	pathRef, _ := gqlArg(mf[1], in.Variables).(string)
-	ref, file, _ = strings.Cut(pathRef, ":")
-	first = 100
+	q.ref, q.file, _ = strings.Cut(pathRef, ":")
+	q.first = 100
 	if m := reGQLFirst.FindStringSubmatch(mr[1]); m != nil {
-		if n, _ := gqlArg(m[1], in.Variables).(float64); n >= 1 && n < 100 {
-			first = int(n)
-		}
+		n, _ := gqlArg(m[1], in.Variables).(float64)
+		q.first = int(n)
+		q.badFirst = n < 1 || n > 100
 	}
 	if m := reGQLAfter.FindStringSubmatch(mr[1]); m != nil {
-		cursor, _ = gqlArg(m[1], in.Variables).(string)
+		q.cursor, _ = gqlArg(m[1], in.Variables).(string)
 	}
-	return owner, ref, file, cursor, first, strings.Contains(in.Query, "totalCount"), owner != ""
+	q.withTotal = strings.Contains(in.Query, "totalCount")
+	return q, q.owner != ""
+}
+
+// gqlError is how GitHub answers a bad argument: HTTP 200 with errors.
+func gqlError(msg string) resource.Result {
+	return resource.Result{Status: 200, Rule: "github-graphql", Note: "error: " + msg,
+		Body: map[string]any{"errors": []any{map[string]any{"message": msg}}}}
+}
+
+// gqlCursor decodes an endCursor ("o:<n>" in base64) to the offset it names.
+func gqlCursor(cursor string, total int) (int, bool) {
+	raw, err := base64.StdEncoding.DecodeString(cursor)
+	rest, found := strings.CutPrefix(string(raw), "o:")
+	n, err2 := strconv.Atoi(rest)
+	if err != nil || !found || err2 != nil || n < 0 || n > total {
+		return 0, false
+	}
+	return n, true
 }
 
 // githubGraphQL answers the repositories query; ok is false for anything else.
@@ -87,16 +120,22 @@ func (s *Server) githubGraphQL(r *http.Request, body []byte) (resource.Result, b
 	if p := strings.TrimSuffix(r.URL.Path, "/"); p != "/graphql" && p != "/api/graphql" {
 		return resource.Result{}, false
 	}
-	owner, ref, file, cursor, first, withTotal, ok := gqlRepoQuery(body)
+	q, ok := gqlRepoQuery(body)
 	if !ok {
 		return resource.Result{}, false
 	}
+	owner, ref, file, first, withTotal := q.owner, q.ref, q.file, q.first, q.withTotal
+	if q.badFirst {
+		return gqlError("Argument 'first' on Field 'repositories' must be between 1 and 100"), true
+	}
 	names, records := s.ghOwnerRepos(owner)
 	start := 0
-	if raw, err := base64.StdEncoding.DecodeString(cursor); err == nil {
-		if n, err := strconv.Atoi(strings.TrimPrefix(string(raw), "o:")); err == nil && n > 0 && n <= len(names) {
-			start = n
+	if q.cursor != "" {
+		n, ok := gqlCursor(q.cursor, len(names))
+		if !ok {
+			return gqlError("`" + q.cursor + "` does not appear to be a valid cursor."), true
 		}
+		start = n
 	}
 	end := min(start+first, len(names))
 	nodes := []any{}
@@ -112,7 +151,7 @@ func (s *Server) githubGraphQL(r *http.Request, body []byte) (resource.Result, b
 		conn["totalCount"] = len(names)
 	}
 	// An owner with no repos gets an empty list, not null: Backstage throws on null.
-	data := map[string]any{"repositoryOwner": map[string]any{"login": owner, "repositories": conn}}
+	data := map[string]any{q.key: map[string]any{"login": owner, "repositories": conn}}
 	return resource.Result{Status: 200, Rule: "github-graphql", Body: map[string]any{"data": data},
 		Note: "repositories of " + owner + " " + strconv.Itoa(start) + "-" + strconv.Itoa(end) + " of " + strconv.Itoa(len(names))}, true
 }
@@ -174,8 +213,9 @@ func (s *Server) ghRepoNode(host, owner, name string, rec map[string]any, ref, f
 	var catalog any
 	if s.Git != nil {
 		if g := s.Git.Repo(owner, name); g != nil {
+			head := g.Default() // also points an unborn HEAD at the first pushed branch
 			if def == "" {
-				def = g.Default()
+				def = head
 			}
 			if ref == "" {
 				ref = "HEAD" // follows the default branch
