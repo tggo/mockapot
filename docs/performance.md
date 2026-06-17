@@ -42,24 +42,27 @@ minute to the last: the journal is a fixed-size ring, nothing grows with traffic
 `go test ./internal/server -run '^$' -bench . -benchtime 2000x`: one request
 through `ServeHTTP` without the network.
 
-| stubs | case | µs/op | allocs/op |
-|---:|---|---:|---:|
-| 10 | hit | 6 | 42 |
-| 1000 | hit-last | 39 | 42 |
-| 1000 | template (query string) | 53 | 1 107 |
-| 1000 | miss | 474 | 6 235 |
-| 10 | 10 regex stubs, hit-last | 33 | 579 |
-| 200 | 200 regex stubs, hit-last | 378 | 11 614 |
-| 1000 | 1000 regex stubs, hit-last | 1 997 | 58 827 |
+| stubs | case | µs/op before | µs/op now | allocs/op now |
+|---:|---|---:|---:|---:|
+| 10 | hit | 6 | 6 | 42 |
+| 1000 | hit-last | 39 | 11 | 42 |
+| 1000 | template (query string) | 53 | 11 | 52 |
+| 1000 | miss | 474 | 311 | 6 125 |
+| 10 | 10 regex stubs, hit-last | 33 | 3 | 49 |
+| 200 | 200 regex stubs, hit-last | 378 | 15 | 244 |
+| 1000 | 1000 regex stubs, hit-last | 1 997 | 67 | 1 063 |
+
+"now" is after compiled patterns are cached and the request URI is built once
+per request instead of once per stub (hot spots 1 and 2 below).
 
 ## Hot spots (pprof)
 
 `go test ./internal/server -run '^$' -bench 'BenchmarkServe/stubs=1000/<case>$' -benchtime 3s -cpuprofile cpu.prof`, then `go tool pprof -top`:
 
-1. **Regex stubs compile their pattern on every request** (`fullMatch` →
+1. **Fixed.** **Regex stubs compiled their pattern on every request** (`fullMatch` →
    `regexp.Compile`). With 1000 `urlPathPattern` stubs a request costs 2 ms
    (~500 RPS per core). Worth fixing: cache compiled patterns. Biggest win.
-2. **`r.URL.RequestURI()` is rebuilt for every stub** in `matches`
+2. **Fixed.** **`r.URL.RequestURI()` was rebuilt for every stub** in `matches`
    (`url.escape` + string concat; allocations grow with the stub count when the
    URL has a query). Worth fixing: compute once per request. Small change.
 3. **Misses rank every stub** (`Nearest` → `levenshtein` for each one):
@@ -75,4 +78,4 @@ and 1000 stubs; an index by method+path only pays off after the two fixes above.
 
 For a load test of one service, one mockapot instance on one core answers
 ~48 000 RPS with p99 under 3 ms for plain and body-matched stubs, and memory
-is flat. Before using it with many regex stubs, the pattern cache must land.
+is flat. With the pattern cache, 1000 regex stubs cost 67 µs per request.

@@ -43,10 +43,10 @@ func (p BodyPattern) ok(body []byte) bool {
 	switch {
 	case p.Matches != nil:
 		// (?s): "." also matches newlines, as in WireMock; bodies are multi-line.
-		re, err := regexp.Compile("(?s)^(?:" + *p.Matches + ")$")
+		re, err := compile("(?s)^(?:" + *p.Matches + ")$")
 		return err == nil && re.Match(body)
 	case p.DoesNotMatch != nil:
-		re, err := regexp.Compile("(?s)^(?:" + *p.DoesNotMatch + ")$")
+		re, err := compile("(?s)^(?:" + *p.DoesNotMatch + ")$")
 		return err == nil && !re.Match(body)
 	case p.EqualToXML != nil:
 		return equalXML(*p.EqualToXML, body)

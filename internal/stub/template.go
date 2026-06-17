@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -96,7 +95,7 @@ func (c *tctx) eval(expr string) (string, bool) {
 		}
 		src, ok := c.arg(args[1])
 		expr, eok := unquote(args[2])
-		re, err := regexp.Compile(expr)
+		re, err := compile(expr)
 		if !ok || !eok || err != nil {
 			return "", false
 		}

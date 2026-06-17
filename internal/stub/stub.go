@@ -83,7 +83,7 @@ func (m Matcher) okValue(v string, present bool) bool {
 }
 
 func fullMatch(expr, v string) bool {
-	re, err := regexp.Compile("^(?:" + expr + ")$")
+	re, err := compile("^(?:" + expr + ")$")
 	return err == nil && re.MatchString(v)
 }
 
@@ -200,22 +200,22 @@ func (s *Store) Len() int { s.mu.RLock(); defer s.mu.RUnlock(); return len(s.all
 func (s *Store) Find(r *http.Request, body []byte) *Mapping {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	full := r.URL.RequestURI() // once, not per stub
 	for _, m := range s.all {
-		if matches(m.Request, r, body) {
+		if matches(m.Request, r, full, body) {
 			return m
 		}
 	}
 	return nil
 }
 
-func matches(q Request, r *http.Request, body []byte) bool {
+func matches(q Request, r *http.Request, full string, body []byte) bool {
 	if q.Method != "" && q.Method != "ANY" && !strings.EqualFold(q.Method, r.Method) {
 		return false
 	}
 	if q.Host != "" && !strings.EqualFold(q.Host, hostOf(r)) {
 		return false
 	}
-	full := r.URL.RequestURI()
 	switch {
 	case q.URL != "" && q.URL != full:
 		return false
@@ -447,7 +447,9 @@ func (q Request) check() error {
 }
 
 // Match reports whether r with body matches q, exactly as a stub would.
-func Match(q Request, r *http.Request, body []byte) bool { return matches(q, r, body) }
+func Match(q Request, r *http.Request, body []byte) bool {
+	return matches(q, r, r.URL.RequestURI(), body)
+}
 
 // Add validates raw as one WireMock mapping and saves it under mappings/.
 func (s *Store) Add(prefix string, raw []byte) (string, error) {
