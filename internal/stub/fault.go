@@ -6,9 +6,13 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,15 +20,26 @@ import (
 //
 //	"fixedDelayMilliseconds": 1500
 //	"delayDistribution": {"type": "uniform", "lower": 200, "upper": 900}   (added to the fixed delay)
+//	"delayDistribution": {"type": "lognormal", "median": 80, "sigma": 0.6, "maxValue": 5000}
+//
+// lognormal is how real APIs behave: most answers near the median, a long
+// tail (sigma 0.5 puts p99 at ~3.2× the median, sigma 1 at ~10×). maxValue,
+// optional, caps a single draw.
+//
+// Every delay is then scaled by the store's latency factor (-latency):
+// 0 = off (dev and unit tests), 1 = as written, 3 = a vendor three times slower.
 //	"fault": "CONNECTION_RESET_BY_PEER" | "EMPTY_RESPONSE" | "MALFORMED_RESPONSE_CHUNK" | "RANDOM_DATA_THEN_CLOSE"
 //
 // A delay ends early when the client gives up (its context is done), so a
 // cancelled request does not hold a goroutine for the whole delay.
 
 type Delay struct {
-	Type  string `json:"type"` // only "uniform"
-	Lower int    `json:"lower"`
-	Upper int    `json:"upper"`
+	Type     string  `json:"type"` // uniform | lognormal
+	Lower    int     `json:"lower,omitempty"`
+	Upper    int     `json:"upper,omitempty"`
+	Median   float64 `json:"median,omitempty"`   // lognormal, ms
+	Sigma    float64 `json:"sigma,omitempty"`    // lognormal
+	MaxValue float64 `json:"maxValue,omitempty"` // lognormal cap, ms; 0 = none
 }
 
 var faults = map[string]bool{
@@ -40,8 +55,11 @@ func (r Response) checkTiming() error {
 		return fmt.Errorf("fixedDelayMilliseconds must be >= 0")
 	}
 	if d := r.DelayDistribution; d != nil {
-		if d.Type != "uniform" || d.Lower < 0 || d.Upper < d.Lower {
-			return fmt.Errorf(`delayDistribution: want {"type":"uniform","lower":N,"upper":M} with 0 <= N <= M`)
+		switch {
+		case d.Type == "uniform" && d.Lower >= 0 && d.Upper >= d.Lower:
+		case d.Type == "lognormal" && d.Median > 0 && d.Sigma >= 0 && d.Sigma <= 4 && d.MaxValue >= 0:
+		default:
+			return fmt.Errorf(`delayDistribution: want {"type":"uniform","lower":N,"upper":M} with 0 <= N <= M, or {"type":"lognormal","median":ms,"sigma":S} with median > 0, 0 <= sigma <= 4 and optional maxValue`)
 		}
 	}
 	if r.Fault != "" && !faults[r.Fault] {
@@ -50,15 +68,56 @@ func (r Response) checkTiming() error {
 	return nil
 }
 
+// delay draws the mapping's delay once, before the latency factor.
 func (r Response) delay() time.Duration {
-	ms := r.FixedDelayMilliseconds
-	if d := r.DelayDistribution; d != nil && d.Upper > d.Lower {
-		n, _ := rand.Int(rand.Reader, big.NewInt(int64(d.Upper-d.Lower+1)))
-		ms += d.Lower + int(n.Int64())
-	} else if d != nil {
-		ms += d.Lower
+	ms := float64(r.FixedDelayMilliseconds)
+	if d := r.DelayDistribution; d != nil {
+		switch {
+		case d.Type == "lognormal":
+			ms += d.draw()
+		case d.Upper > d.Lower:
+			n, _ := rand.Int(rand.Reader, big.NewInt(int64(d.Upper-d.Lower+1)))
+			ms += float64(d.Lower) + float64(n.Int64())
+		default:
+			ms += float64(d.Lower)
+		}
 	}
-	return time.Duration(ms) * time.Millisecond
+	return time.Duration(ms * float64(time.Millisecond))
+}
+
+// draw is one lognormal sample: median * e^(sigma * Z), Z standard normal.
+func (d *Delay) draw() float64 {
+	v := d.Median * math.Exp(d.Sigma*mrand.NormFloat64())
+	if d.MaxValue > 0 && v > d.MaxValue {
+		v = d.MaxValue
+	}
+	return v
+}
+
+// ParseLatency reads -latency: "off" (no delays), "real" (as written) or
+// "x<N>" (every delay times N, N > 0, decimals allowed).
+func ParseLatency(s string) (float64, error) {
+	switch s {
+	case "off":
+		return 0, nil
+	case "real", "":
+		return 1, nil
+	}
+	if f, err := strconv.ParseFloat(strings.TrimPrefix(s, "x"), 64); err == nil && strings.HasPrefix(s, "x") && f > 0 && f <= 1000 {
+		return f, nil
+	}
+	return 0, fmt.Errorf(`latency %q: want off, real or x<N> (for example x3)`, s)
+}
+
+// LatencyName is the inverse of ParseLatency.
+func LatencyName(f float64) string {
+	switch f {
+	case 0:
+		return "off"
+	case 1:
+		return "real"
+	}
+	return "x" + strconv.FormatFloat(f, 'f', -1, 64)
 }
 
 // wait sleeps for the mapping's delay or until ctx is done.

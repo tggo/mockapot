@@ -79,6 +79,7 @@ func (s *Server) Init(llmOn bool, hint string) {
 type outcome struct {
 	source, mapping, detail string
 	llmMS                   float64
+	delayMS                 float64 // injected by the stub (after -latency)
 	hints                   []journal.Hint
 	webhooks                []stub.WebhookCall // sent once this request is journaled
 }
@@ -136,7 +137,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Source: out.source, Mapping: out.mapping, Detail: out.detail,
 		Status: rec.status, RespHeaders: redact(w.Header(), s.LogSecrets), RespSize: rec.n,
 		Truncated:  len(body) > journal.MaxBody || rec.n > journal.MaxBody,
-		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS, Hints: out.hints,
+		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS, DelayMS: out.delayMS, Hints: out.hints,
 	}
 	if proxied(r) {
 		e.Proxied = r.URL.Scheme
@@ -160,7 +161,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		return
 	} else if m != nil {
 		out.source, out.mapping = "stub", baseName(m.File())
-		if err := s.Stubs.Write(w, r, body, m); err != nil && (errors.Is(err, stub.ErrFault) || r.Context().Err() != nil) {
+		d, err := s.Stubs.Write(w, r, body, m)
+		out.delayMS = ms(d)
+		if err != nil && (errors.Is(err, stub.ErrFault) || r.Context().Err() != nil) {
 			out.detail = err.Error() // a fault or a client that left: nothing more to send
 			if rec, ok := w.(*recorder); ok {
 				rec.status = 0
@@ -249,6 +252,9 @@ func (s *Server) Mode() string {
 	}
 	if s.CA != nil {
 		m += " · proxy mode (HTTPS_PROXY)"
+	}
+	if l := s.Stubs.Latency(); l != 1 {
+		m += " · latency " + stub.LatencyName(l)
 	}
 	return m
 }

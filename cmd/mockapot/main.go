@@ -32,6 +32,7 @@ func main() {
 	useLLM := flag.Bool("llm", false, "invent unknown responses with the LLM (needs LLM_BASE_URL+LLM_API_KEY, CERBER_URL+CERBER_API_KEY or ANTHROPIC_API_KEY)")
 	model := flag.String("model", "", "LLM model (default: LLM_MODEL for OpenAI-compatible, claude-haiku-5-5 for Anthropic/cerber)")
 	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
+	latency := flag.String("latency", "real", "stub delays: off (dev, unit tests), real (as written) or x<N> (every delay N times longer, e.g. x3)")
 	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs; with -proxy, \"proxy\" records each request from the host it was sent to")
 	importHAR := flag.String("import-har", "", "save one stub per call in this HAR file (Chrome DevTools, mitmproxy, Charles) before serving")
 	harHost := flag.Bool("har-host", false, "with -import-har: pin each stub to the host it was recorded from (for -proxy)")
@@ -87,6 +88,11 @@ func main() {
 		}
 		log.Printf("proxy: on; clients need HTTPS_PROXY=http://%s and to trust %s", *addr, filepath.Join(*dir, "ca", "ca.pem"))
 	}
+	lf, err := stub.ParseLatency(*latency)
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv.Stubs.SetLatency(lf)
 	if *record == "proxy" {
 		if !*proxyMode {
 			log.Fatal("-record proxy needs -proxy")

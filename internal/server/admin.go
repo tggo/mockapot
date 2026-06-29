@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/tggo/mockapot/internal/llm"
 	"github.com/tggo/mockapot/internal/resource"
+	"github.com/tggo/mockapot/internal/stub"
 	"io"
 	"io/fs"
 	"net/http"
@@ -119,7 +120,7 @@ func (s *Server) adminRoutes() http.Handler {
 			specs = append(specs, sp.Name)
 		}
 		writeJSON(w, 200, map[string]any{
-			"mode": s.Mode(), "proxy": s.CA != nil, "uptimeSec": int(time.Since(s.start).Seconds()),
+			"mode": s.Mode(), "proxy": s.CA != nil, "latency": stub.LatencyName(s.Stubs.Latency()), "uptimeSec": int(time.Since(s.start).Seconds()),
 			"mappings": s.Stubs.Len(), "specs": specs, "resources": s.resourceNames(),
 			"llm":    map[string]any{"configured": s.LLM != nil, "on": on, "hint": hint, "model": s.model()},
 			"counts": s.Journal.Counts(),
@@ -147,6 +148,26 @@ func (s *Server) adminRoutes() http.Handler {
 		writeJSON(w, 200, map[string]string{"ok": "journal cleared"})
 	})
 
+	// Latency factor for every stub delay: off | real | x<N>.
+	mux.HandleFunc("GET /__admin/latency", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]string{"latency": stub.LatencyName(s.Stubs.Latency())})
+	})
+	mux.HandleFunc("POST /__admin/latency", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Latency string `json:"latency"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": `want {"latency": "off" | "real" | "x3"}`})
+			return
+		}
+		f, err := stub.ParseLatency(req.Latency)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		s.Stubs.SetLatency(f)
+		writeJSON(w, 200, map[string]string{"latency": stub.LatencyName(f)})
+	})
 	mux.HandleFunc("GET /__admin/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {

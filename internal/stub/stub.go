@@ -21,6 +21,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // Matcher is a WireMock value matcher: exactly one of equalTo, contains,
@@ -143,9 +145,10 @@ type Mapping struct {
 
 // Store holds the mappings of one mocks directory (mappings/ + __files/).
 type Store struct {
-	dir string
-	mu  sync.RWMutex
-	all []*Mapping
+	dir     string
+	mu      sync.RWMutex
+	all     []*Mapping
+	latency atomic.Pointer[float64]
 }
 
 func Open(dir string) (*Store, error) {
@@ -246,14 +249,26 @@ func matches(q Request, r *http.Request, full string, body []byte) bool {
 	return true
 }
 
-// Write sends the mapping's response to request r (whose body is reqBody);
-// the request feeds the {{...}} of templated mappings.
-func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m *Mapping) error {
-	if err := wait(r.Context(), m.Response.delay()); err != nil {
-		return fmt.Errorf("client gave up during the delay: %w", err)
+// It returns the delay it waited (after the latency factor).
+// Latency is the factor every delay is multiplied by: 0 = off, 1 = as
+// written (the default), 3 = three times slower. See ParseLatency.
+func (s *Store) Latency() float64 {
+	if p := s.latency.Load(); p != nil {
+		return *p
+	}
+	return 1
+}
+
+// SetLatency changes the factor at run time (-latency, admin API).
+func (s *Store) SetLatency(f float64) { s.latency.Store(&f) }
+
+func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m *Mapping) (time.Duration, error) {
+	d := time.Duration(float64(m.Response.delay()) * s.Latency())
+	if err := wait(r.Context(), d); err != nil {
+		return d, fmt.Errorf("client gave up during the delay: %w", err)
 	}
 	if m.Response.Fault != "" {
-		return fault(w, m.Response.Fault)
+		return d, fault(w, m.Response.Fault)
 	}
 	t := &tctx{r: r, body: reqBody}
 	esc, plain := jsonEscape, noEscape
@@ -284,13 +299,13 @@ func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m 
 	case m.Response.Base64Body != "":
 		b, err := base64.StdEncoding.DecodeString(m.Response.Base64Body)
 		if err != nil {
-			return fmt.Errorf("base64Body: %w", err)
+			return d, fmt.Errorf("base64Body: %w", err)
 		}
 		body = b
 	case m.Response.BodyFileName != "":
 		b, err := os.ReadFile(filepath.Join(s.dir, "__files", filepath.Clean("/"+m.Response.BodyFileName)))
 		if err != nil {
-			return err
+			return d, err
 		}
 		body = b
 	}
@@ -303,10 +318,10 @@ func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m 
 	}
 	w.WriteHeader(status)
 	if len(body) == 0 {
-		return nil // 204, 304 and HEAD refuse even an empty Write
+		return d, nil // 204, 304 and HEAD refuse even an empty Write
 	}
 	_, err := w.Write(body)
-	return err
+	return d, err
 }
 
 // Save writes m as a new file under mappings/ (prefix names its origin, e.g.
