@@ -40,6 +40,7 @@ type Entry struct {
 	DurationMS  float64             `json:"durationMs"`
 	LLMMS       float64             `json:"llmMs,omitempty"`
 	DelayMS     float64             `json:"delayMs,omitempty"` // injected by the stub; part of DurationMS
+	Chaos       bool                `json:"chaos,omitempty"`   // a chaos rule answered (see Detail)
 	Hints       []Hint              `json:"hints,omitempty"`   // miss only: nearest stubs and why they did not match
 }
 

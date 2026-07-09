@@ -120,7 +120,7 @@ func (s *Server) adminRoutes() http.Handler {
 			specs = append(specs, sp.Name)
 		}
 		writeJSON(w, 200, map[string]any{
-			"mode": s.Mode(), "proxy": s.CA != nil, "latency": stub.LatencyName(s.Stubs.Latency()), "uptimeSec": int(time.Since(s.start).Seconds()),
+			"mode": s.Mode(), "proxy": s.CA != nil, "latency": stub.LatencyName(s.Stubs.Latency()), "chaos": stub.ChaosName(s.Stubs.Chaos()), "uptimeSec": int(time.Since(s.start).Seconds()),
 			"mappings": s.Stubs.Len(), "specs": specs, "resources": s.resourceNames(),
 			"llm":    map[string]any{"configured": s.LLM != nil, "on": on, "hint": hint, "model": s.model()},
 			"counts": s.Journal.Counts(),
@@ -167,6 +167,30 @@ func (s *Server) adminRoutes() http.Handler {
 		}
 		s.Stubs.SetLatency(f)
 		writeJSON(w, 200, map[string]string{"latency": stub.LatencyName(f)})
+	})
+	// Chaos factor for every stub's chaos rules: off | on | x<N>, optional seed.
+	mux.HandleFunc("GET /__admin/chaos", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]string{"chaos": stub.ChaosName(s.Stubs.Chaos())})
+	})
+	mux.HandleFunc("POST /__admin/chaos", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Chaos string  `json:"chaos"`
+			Seed  *uint64 `json:"seed"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": `want {"chaos": "off" | "on" | "x3", "seed": 42}`})
+			return
+		}
+		f, err := stub.ParseChaos(req.Chaos)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		if req.Seed != nil {
+			s.Stubs.SeedChaos(*req.Seed)
+		}
+		s.Stubs.SetChaos(f)
+		writeJSON(w, 200, map[string]string{"chaos": stub.ChaosName(f)})
 	})
 	mux.HandleFunc("GET /__admin/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)

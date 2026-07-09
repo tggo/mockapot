@@ -113,6 +113,8 @@ type Response struct {
 	FixedDelayMilliseconds int    `json:"fixedDelayMilliseconds,omitempty"`
 	DelayDistribution      *Delay `json:"delayDistribution,omitempty"`
 	Fault                  string `json:"fault,omitempty"` // see fault.go
+	// Chaos: failures at a given rate, active only with -chaos (chaos.go).
+	Chaos []ChaosRule `json:"chaos,omitempty"`
 
 	// Prompt makes the LLM write every answer from this text, the request and
 	// the recent requests of the stub's group (see Mapping.Group). Nothing is
@@ -149,6 +151,8 @@ type Store struct {
 	mu      sync.RWMutex
 	all     []*Mapping
 	latency atomic.Pointer[float64]
+	chaos   atomic.Pointer[float64]
+	dice    chaosDice
 }
 
 func Open(dir string) (*Store, error) {
@@ -249,7 +253,6 @@ func matches(q Request, r *http.Request, full string, body []byte) bool {
 	return true
 }
 
-// It returns the delay it waited (after the latency factor).
 // Latency is the factor every delay is multiplied by: 0 = off, 1 = as
 // written (the default), 3 = three times slower. See ParseLatency.
 func (s *Store) Latency() float64 {
@@ -262,10 +265,23 @@ func (s *Store) Latency() float64 {
 // SetLatency changes the factor at run time (-latency, admin API).
 func (s *Store) SetLatency(f float64) { s.latency.Store(&f) }
 
-func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m *Mapping) (time.Duration, error) {
-	d := time.Duration(float64(m.Response.delay()) * s.Latency())
-	if err := wait(r.Context(), d); err != nil {
+// Written is what Store.Write did besides answering.
+type Written struct {
+	Delay time.Duration // waited, after the latency factor
+	Chaos string        // "chaos: 429", "chaos: hang"...; empty for the normal answer
+}
+
+// Write sends the mapping's response to request r (whose body is reqBody);
+// the request feeds the {{...}} of templated mappings.
+func (s *Store) Write(w http.ResponseWriter, r *http.Request, reqBody []byte, m *Mapping) (Written, error) {
+	d := Written{Delay: time.Duration(float64(m.Response.delay()) * s.Latency())}
+	if err := wait(r.Context(), d.Delay); err != nil {
 		return d, fmt.Errorf("client gave up during the delay: %w", err)
+	}
+	if c := s.pickChaos(m); c != nil {
+		var err error
+		d.Chaos, err = c.write(r.Context(), w)
+		return d, err
 	}
 	if m.Response.Fault != "" {
 		return d, fault(w, m.Response.Fault)
@@ -477,6 +493,9 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 		return "", fmt.Errorf("mapping needs request.method or a url matcher")
 	}
 	if err := m.Request.check(); err != nil {
+		return "", err
+	}
+	if err := checkChaos(m.Response.Chaos); err != nil {
 		return "", err
 	}
 	if err := m.Response.checkTiming(); err != nil {

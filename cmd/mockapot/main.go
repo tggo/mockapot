@@ -33,6 +33,8 @@ func main() {
 	model := flag.String("model", "", "LLM model (default: LLM_MODEL for OpenAI-compatible, claude-haiku-5-5 for Anthropic/cerber)")
 	hint := flag.String("llm-hint", "", "what API this mock stands for, e.g. 'Google Calendar API v3'")
 	latency := flag.String("latency", "real", "stub delays: off (dev, unit tests), real (as written) or x<N> (every delay N times longer, e.g. x3)")
+	chaos := flag.String("chaos", "off", "stub chaos rules (failures at a rate): off, on, or x<N> (every rate N times higher)")
+	chaosSeed := flag.Uint64("chaos-seed", 0, "seed for chaos, for a reproducible failure sequence (0 = random)")
 	record := flag.String("record", "", "record mode: proxy unknown requests to this base URL and save stubs; with -proxy, \"proxy\" records each request from the host it was sent to")
 	importHAR := flag.String("import-har", "", "save one stub per call in this HAR file (Chrome DevTools, mitmproxy, Charles) before serving")
 	harHost := flag.Bool("har-host", false, "with -import-har: pin each stub to the host it was recorded from (for -proxy)")
@@ -93,6 +95,14 @@ func main() {
 		log.Fatal(err)
 	}
 	srv.Stubs.SetLatency(lf)
+	cf, err := stub.ParseChaos(*chaos)
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv.Stubs.SetChaos(cf)
+	if *chaosSeed != 0 {
+		srv.Stubs.SeedChaos(*chaosSeed)
+	}
 	if *record == "proxy" {
 		if !*proxyMode {
 			log.Fatal("-record proxy needs -proxy")
