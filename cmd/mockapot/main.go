@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"github.com/tggo/mockapot/internal/gitrepo"
 	"github.com/tggo/mockapot/internal/preset"
@@ -16,8 +17,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/tggo/mockapot/internal/journal"
 	"github.com/tggo/mockapot/internal/llm"
@@ -43,9 +47,26 @@ func main() {
 	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
 	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~160 MB RAM after a ~650 MB load peak; answers endpoints no rule or stub covers)")
 	maxBody := flag.Int64("max-body", server.DefaultMaxRequestBody>>20, "largest request body in MB; bigger ones get 413")
+	serve := flag.Bool("serve", false, "deployed mode for shared test environments and load tests: stubs, specs and presets only (no -llm, -record, -import-har), admin writes need -admin-token, no requests.jsonl unless -journal-file; see docs/deploy.md")
+	adminToken := flag.String("admin-token", os.Getenv("MOCKAPOT_ADMIN_TOKEN"), "require Authorization: Bearer <token> for admin changes (env MOCKAPOT_ADMIN_TOKEN)")
+	journalSample := flag.Float64("journal-sample", 1, "share of requests kept in the journal, log and dashboard (1 = all, 0.01, 0 = none; counters and /__metrics stay exact)")
+	journalFile := flag.String("journal-file", "auto", "append every kept request to this JSONL file; auto = <dir>/requests.jsonl, or none with -serve; \"\" = none")
+	shutdownTimeout := flag.Duration("shutdown-timeout", 25*time.Second, "on SIGTERM/SIGINT: how long in-flight requests may finish")
+	shutdownDelay := flag.Duration("shutdown-delay", 0, "on SIGTERM: keep serving this long after /__ready turns 503, so the load balancer stops sending first (0 when a preStop hook already waits)")
 	logSecrets := flag.Bool("log-secrets", false, "keep Authorization, Cookie and API-key header values in the journal (default: redacted)")
 	flag.Parse()
-	loadDotEnv(".env")
+	if *serve {
+		switch {
+		case *useLLM:
+			log.Fatal("-serve: no -llm (answers must be deterministic in a shared environment)")
+		case *record != "":
+			log.Fatal("-serve: no -record (it writes stubs and calls real APIs)")
+		case *importHAR != "":
+			log.Fatal("-serve: no -import-har (import into the mocks dir before deploying)")
+		}
+	} else {
+		loadDotEnv(".env")
+	}
 
 	if *presetName != "" {
 		wrote, err := preset.Apply(*presetName, *dir, *presetSpec)
@@ -58,11 +79,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	jr, err := journal.New(500, filepath.Join(*dir, "requests.jsonl"))
+	jf := *journalFile
+	if jf == "auto" {
+		jf = filepath.Join(*dir, "requests.jsonl")
+		if *serve {
+			jf = "" // a deployed mock must not fill a disk, and its dir may be read-only
+		}
+	}
+	jr, err := journal.New(500, jf)
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := &server.Server{Stubs: stubs, Journal: jr}
+	srv := &server.Server{Stubs: stubs, Journal: jr, Serve: *serve, AdminToken: *adminToken}
+	if *journalSample < 0 || *journalSample > 1 {
+		log.Fatal("-journal-sample must be between 0 and 1")
+	}
+	srv.SetJournalSample(*journalSample)
 
 	files, _ := filepath.Glob(filepath.Join(*dir, "specs", "*"))
 	for _, f := range files {
@@ -136,7 +168,34 @@ func main() {
 	}
 	log.Printf("dashboard: http://localhost%s/__ui/", portOf(*addr))
 	log.Printf("mockapot on %s: %d mappings, %d specs, llm=%v, record=%q", *addr, stubs.Len(), len(srv.Specs), *useLLM, *record)
-	log.Fatal(http.ListenAndServe(*addr, srv))
+	listen(srv, *addr, *shutdownDelay, *shutdownTimeout)
+}
+
+// listen serves until SIGTERM/SIGINT, then: /__ready turns 503, after delay
+// the listener closes, and in-flight requests get up to timeout to finish.
+// Hijacked connections (proxy tunnels, faults) are not waited for.
+func listen(srv *server.Server, addr string, delay, timeout time.Duration) {
+	hs := &http.Server{Addr: addr, Handler: srv, ReadHeaderTimeout: 30 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	errc := make(chan error, 1)
+	go func() { errc <- hs.ListenAndServe() }()
+	select {
+	case err := <-errc:
+		log.Fatal(err)
+	case <-ctx.Done():
+	}
+	stop() // a second signal kills at once
+	srv.SetReady(false)
+	log.Printf("shutting down: ready=false, waiting %v, then up to %v for in-flight requests", delay, timeout)
+	time.Sleep(delay)
+	sctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := hs.Shutdown(sctx); err != nil {
+		log.Printf("shutdown: %v (requests still running were cut)", err)
+		os.Exit(1)
+	}
+	log.Print("shutdown: clean")
 }
 
 // loadDotEnv sets KEY=VALUE lines from path unless already set in the env.

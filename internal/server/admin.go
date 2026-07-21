@@ -201,6 +201,10 @@ func (s *Server) adminRoutes() http.Handler {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		ch := s.Journal.Subscribe()
+		if ch == nil {
+			http.Error(w, "too many open dashboards", http.StatusServiceUnavailable)
+			return
+		}
 		defer s.Journal.Unsubscribe(ch)
 		fmt.Fprint(w, ": hello\n\n")
 		fl.Flush()

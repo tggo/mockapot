@@ -15,6 +15,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha1"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -24,12 +25,14 @@ import (
 	"github.com/tggo/mockapot/internal/resource"
 	"io"
 	"log"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tggo/mockapot/internal/journal"
@@ -56,6 +59,17 @@ type Server struct {
 	// LogSecrets keeps Authorization, Cookie and API-key headers in the journal as sent.
 	LogSecrets bool // git smart-HTTP; nil = git paths fall through like any other
 
+	// Serve is the deployed mode (-serve): no LLM, no recording, admin writes
+	// only with AdminToken. See docs/deploy.md.
+	Serve bool
+	// AdminToken, when set, is required (Authorization: Bearer) for every
+	// admin request that changes something.
+	AdminToken    string
+	ready         atomic.Bool
+	journalSample float64 // see SetJournalSample; set to 1 by Init when unset
+	sampleSet     bool
+	metrics       metrics
+
 	cfgMu   sync.RWMutex
 	llmOn   bool
 	llmHint string
@@ -69,6 +83,10 @@ type Server struct {
 func (s *Server) Init(llmOn bool, hint string) {
 	s.llmOn, s.llmHint = llmOn && s.LLM != nil, hint
 	s.start = time.Now()
+	if !s.sampleSet {
+		s.journalSample = 1
+	}
+	s.ready.Store(true)
 	if s.Journal == nil {
 		s.Journal, _ = journal.New(500, "")
 	}
@@ -90,6 +108,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.tunnel(w, r)
 		return
 	}
+	if !proxied(r) {
+		switch r.URL.Path {
+		case "/__health": // alive: the process answers
+			writeJSON(w, 200, map[string]string{"status": "ok"})
+			return
+		case "/__ready": // stubs loaded and not shutting down
+			if !s.ready.Load() {
+				writeJSON(w, 503, map[string]string{"status": "not ready"})
+				return
+			}
+			writeJSON(w, 200, map[string]string{"status": "ready"})
+			return
+		case "/__metrics":
+			s.metrics.write(w)
+			return
+		}
+	}
 	// A request through the proxy is for another host: never the admin API.
 	if !proxied(r) && (strings.HasPrefix(r.URL.Path, "/__admin/") || strings.HasPrefix(r.URL.Path, "/__ui") ||
 		r.URL.Path == "/llm.md" || r.URL.Path == "/llms.md") {
@@ -97,6 +132,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// must open from a link on another site.
 		if strings.HasPrefix(r.URL.Path, "/__admin/") && crossSite(r) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request to the admin API refused"})
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/__admin/") && !s.adminWriteAllowed(r) {
+			msg := "admin writes are off in -serve mode: start with -admin-token and send Authorization: Bearer <token>"
+			if s.AdminToken != "" {
+				msg = "admin write needs Authorization: Bearer <admin token>"
+			}
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": msg})
 			return
 		}
 		s.admin.ServeHTTP(w, r)
@@ -143,10 +186,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if proxied(r) {
 		e.Proxied = r.URL.Scheme
 	}
-	e.ReqBody, e.ReqBodyEnc = journal.Body(body)
-	e.RespBody, e.RespBodyEnc = journal.Body(rec.body.Bytes())
-	s.Journal.Add(e)
-	log.Printf("%-4s %d %s %s %.0fms %s %s", e.Source, e.Status, e.Method, e.URI, e.DurationMS, e.Mapping, e.Detail)
+	s.metrics.observe(e.Source, e.Mapping, e.Status, e.DurationMS/1000, e.Chaos)
+	if !s.sampled() {
+		s.Journal.Count(e.Source) // counters stay exact; the entry is dropped
+	} else {
+		e.ReqBody, e.ReqBodyEnc = journal.Body(body)
+		e.RespBody, e.RespBodyEnc = journal.Body(rec.body.Bytes())
+		s.Journal.Add(e)
+		log.Printf("%-4s %d %s %s %.0fms %s %s", e.Source, e.Status, e.Method, e.URI, e.DurationMS, e.Mapping, e.Detail)
+	}
 	if len(out.webhooks) > 0 {
 		go s.sendWebhooks(out.webhooks, out.mapping)
 	}
@@ -244,10 +292,46 @@ func (s *Server) ImportHAR(raw []byte, pinHost bool) (int, int, error) {
 	return len(files), len(skipped), err
 }
 
+// SetReady flips /__ready: true once stubs are loaded, false when shutting
+// down so the load balancer stops sending before the listener closes.
+func (s *Server) SetReady(v bool) { s.ready.Store(v) }
+
+// SetJournalSample keeps this share of requests in the journal, the log and
+// the dashboard feed: 1 = all (default), 0.01 = one in a hundred, 0 = none
+// (counters and metrics stay exact). Call before Init.
+func (s *Server) SetJournalSample(f float64) { s.journalSample, s.sampleSet = f, true }
+
+// sampled decides whether this request goes into the journal and the log.
+func (s *Server) sampled() bool {
+	switch {
+	case s.journalSample >= 1:
+		return true
+	case s.journalSample <= 0:
+		return false
+	}
+	return mrand.Float64() < s.journalSample
+}
+
+// adminWriteAllowed: reads are always allowed; a change needs the token when
+// one is set, and is refused in -serve mode without one.
+func (s *Server) adminWriteAllowed(r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	if s.AdminToken != "" {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		return subtle.ConstantTimeCompare([]byte(got), []byte(s.AdminToken)) == 1
+	}
+	return !s.Serve
+}
+
 // Mode says in words where unknown requests go: shown in /__admin/status,
 // the dashboard and llm.md, so nobody mistakes a recorder for a mock.
 func (s *Server) Mode() string {
 	m := "mock"
+	if s.Serve {
+		m = "serve (deployed: stubs only, admin read-only)"
+	}
 	switch {
 	case s.Target != nil:
 		m = "record → " + s.Target.String()

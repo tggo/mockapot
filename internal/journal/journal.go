@@ -136,6 +136,16 @@ func (j *Journal) Get(id int64) *Entry {
 	return nil
 }
 
+// Count counts a request that is not kept (journal sampling).
+func (j *Journal) Count(source string) {
+	j.mu.Lock()
+	j.counts[source]++
+	j.mu.Unlock()
+}
+
+// MaxSubscribers caps live dashboard feeds: each one gets every entry.
+const MaxSubscribers = 16
+
 // Counts returns requests per source since start (or the last Clear).
 func (j *Journal) Counts() map[string]int {
 	j.mu.Lock()
@@ -154,11 +164,16 @@ func (j *Journal) Clear() {
 	j.mu.Unlock()
 }
 
+// Subscribe returns a feed of new entries, or nil when MaxSubscribers are
+// already open.
 func (j *Journal) Subscribe() chan *Entry {
 	ch := make(chan *Entry, 64)
 	j.mu.Lock()
+	defer j.mu.Unlock()
+	if len(j.subs) >= MaxSubscribers {
+		return nil
+	}
 	j.subs[ch] = struct{}{}
-	j.mu.Unlock()
 	return ch
 }
 
