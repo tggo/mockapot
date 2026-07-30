@@ -12,6 +12,8 @@ Local mock server for running a service in isolation. One Go binary; each reques
 4. **LLM** (`-llm`): an LLM (any OpenAI-compatible endpoint or Anthropic) invents the response (following the spec schema when there is one) and **saves it as a stub**, so the next identical request is instant and deterministic. Edit or delete the file to change it.
 5. Schema-generated data (LLM off), else 404 with a JSON explanation.
 
+Deployed mode (`-serve`) for shared test environments and load tests: stubs only, admin read-only unless `-admin-token`, `/__health` and `/__ready`, graceful shutdown, `-journal-sample`, Prometheus `/__metrics`, a 25 MB image `ghcr.io/tggo/mockapot` and a Kubernetes example: `docs/deploy.md`. Measured throughput and memory: `docs/performance.md`.
+
 Record mode (`-record <url>`) sits right after stubs: unknown requests go to the real API and are saved.
 
 Proxy mode (`-proxy`): the service keeps its real URLs and gets `HTTPS_PROXY=http://localhost:8080` plus trust in a CA mockapot makes on first start (`mocks/ca/ca.pem`, never committed). Stubs can be pinned with `"host"`; `-record proxy` records from the host each request was meant for. How to trust the CA in curl, Go, Node, Python, Java and Docker: `docs/proxy-mode.md`.
