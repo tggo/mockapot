@@ -142,6 +142,10 @@ type Mapping struct {
 	// recent requests answered by any stub of its group ("" = only itself).
 	Group string `json:"group,omitempty"`
 
+	// Metadata is free-form (WireMock's field): presets put the vendor doc
+	// link here. Kept as is when the file is read and written.
+	Metadata json.RawMessage `json:"metadata,omitempty"`
+
 	file string // where it was loaded from, for logs
 }
 

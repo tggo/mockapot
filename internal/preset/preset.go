@@ -5,6 +5,7 @@ package preset
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -75,6 +77,18 @@ func Apply(name, dir string, withSpec bool) ([]string, error) {
 			return err
 		}
 		wrote = append(wrote, dst)
+		// A stub pinned to the vendor's host serves proxy mode; its twin
+		// under /<preset>/... serves a service whose base URL points here.
+		if v, ok := pathVariant(b, p.Name); ok && strings.HasPrefix(rel, "mappings"+string(filepath.Separator)) {
+			vdst := strings.TrimSuffix(dst, ".json") + "-path.json"
+			if _, err := os.Stat(vdst); err == nil {
+				return nil
+			}
+			if err := os.WriteFile(vdst, v, 0o644); err != nil {
+				return err
+			}
+			wrote = append(wrote, vdst)
+		}
 		return nil
 	})
 	if err != nil {
@@ -90,6 +104,36 @@ func Apply(name, dir string, withSpec bool) ([]string, error) {
 		}
 	}
 	return wrote, nil
+}
+
+// pathVariant turns a host-pinned mapping into one that matches any host
+// under /<prefix>: "host": "api.intercom.io" + "/contacts/search" becomes
+// "/intercom/contacts/search". Mappings without a host have no variant.
+func pathVariant(raw []byte, prefix string) ([]byte, bool) {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return nil, false
+	}
+	req, _ := m["request"].(map[string]any)
+	if req == nil || req["host"] == nil {
+		return nil, false
+	}
+	delete(req, "host")
+	moved := false
+	for _, k := range []string{"url", "urlPath", "urlPattern", "urlPathPattern"} {
+		if v, ok := req[k].(string); ok && strings.HasPrefix(v, "/") {
+			req[k] = "/" + prefix + v
+			moved = true
+		}
+	}
+	if !moved {
+		return nil, false
+	}
+	if n, ok := m["name"].(string); ok {
+		m["name"] = n + " (base path /" + prefix + ")"
+	}
+	out, err := json.MarshalIndent(m, "", "  ")
+	return append(out, '\n'), err == nil
 }
 
 func download(url, dst string) error {

@@ -44,7 +44,7 @@ func main() {
 	harHost := flag.Bool("har-host", false, "with -import-har: pin each stub to the host it was recorded from (for -proxy)")
 	proxyMode := flag.Bool("proxy", false, "also act as an HTTP(S) proxy: clients set HTTPS_PROXY=http://<addr> and trust <dir>/ca/ca.pem (made on first use)")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
-	presetName := flag.String("preset", "", "add ready-made mocks for an API into -dir (never overwrites): github")
+	presetName := flag.String("preset", "", "add ready-made mocks for APIs into -dir (never overwrites), comma-separated: "+strings.Join(preset.Names(), ", "))
 	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~160 MB RAM after a ~650 MB load peak; answers endpoints no rule or stub covers)")
 	maxBody := flag.Int64("max-body", server.DefaultMaxRequestBody>>20, "largest request body in MB; bigger ones get 413")
 	serve := flag.Bool("serve", false, "deployed mode for shared test environments and load tests: stubs, specs and presets only (no -llm, -record, -import-har), admin writes need -admin-token, no requests.jsonl unless -journal-file; see docs/deploy.md")
@@ -68,12 +68,15 @@ func main() {
 		loadDotEnv(".env")
 	}
 
-	if *presetName != "" {
-		wrote, err := preset.Apply(*presetName, *dir, *presetSpec)
+	for _, name := range strings.Split(*presetName, ",") {
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		wrote, err := preset.Apply(name, *dir, *presetSpec)
 		if err != nil {
 			log.Fatal(err)
 		}
-		log.Printf("preset %s: %d new files in %s", *presetName, len(wrote), *dir)
+		log.Printf("preset %s: %d new files in %s", name, len(wrote), *dir)
 	}
 	stubs, err := stub.Open(*dir)
 	if err != nil {
