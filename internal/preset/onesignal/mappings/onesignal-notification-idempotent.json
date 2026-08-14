@@ -1,0 +1,48 @@
+{
+ "name": "onesignal preset: create notification with idempotency_key (echoed as external_id)",
+ "priority": 4,
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/push-notification",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Limits: create/cancel notification 150 req/s/app free (6000 paid); users and subscriptions 1000 req/s/app; view endpoints 1 req/s/app (https://documentation.onesignal.com/reference/rate-limits). The Retry-After header is always sent per the docs; the 5 s value is an estimate. The Idempotent-Replayed behaviour is not simulated."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api.onesignal.com",
+  "urlPath": "/notifications",
+  "bodyPatterns": [
+   {
+    "matchesJsonPath": "$.idempotency_key"
+   }
+  ]
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "id": "{{uuid}}",
+   "external_id": "{{jsonPath request.body '$.idempotency_key'}}"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 200,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "Retry-After": "5"
+    },
+    "jsonBody": {
+     "errors": [
+      "API rate limit exceeded"
+     ]
+    }
+   }
+  ]
+ }
+}

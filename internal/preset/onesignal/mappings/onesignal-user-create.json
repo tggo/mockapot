@@ -1,0 +1,51 @@
+{
+ "name": "onesignal preset: create user (identity + subscriptions)",
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/create-user",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Limits: create/cancel notification 150 req/s/app free (6000 paid); users and subscriptions 1000 req/s/app; view endpoints 1 req/s/app (https://documentation.onesignal.com/reference/rate-limits). The Retry-After header is always sent per the docs; the 5 s value is an estimate. Docs show 200 for a new user; external_id is empty when the request has no identity.external_id."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api.onesignal.com",
+  "urlPathPattern": "/apps/[^/]+/users"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "identity": {
+    "onesignal_id": "{{uuid}}",
+    "external_id": "{{jsonPath request.body '$.identity.external_id'}}"
+   },
+   "properties": {
+    "tags": {
+    }
+   }
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "Retry-After": "5"
+    },
+    "jsonBody": {
+     "errors": [
+      {
+       "code": "Rate Limit Exceeded",
+       "title": "API rate limit exceeded"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

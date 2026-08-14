@@ -1,0 +1,40 @@
+{
+ "name": "google-analytics-admin preset: properties.submitUserDeletion",
+ "metadata": {
+  "docs": "https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1alpha/properties/submitUserDeletion",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "The Admin API quota page names no error format; this is the standard Google API error for exhausted quota (429, RESOURCE_EXHAUSTED, see https://cloud.google.com/apis/design/errors), the message text is a guess. Quotas: 1200 requests/min/project, 600/min/user, 500 user deletions/day/property."
+ },
+ "request": {
+  "method": "POST",
+  "host": "analyticsadmin.googleapis.com",
+  "urlPathPattern": "/v1alpha/properties/[0-9]+:submitUserDeletion"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "deletionRequestTime": "{{now}}"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 250,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "jsonBody": {
+     "error": {
+      "code": 429,
+      "message": "Quota exceeded for quota metric 'Requests' and limit 'Requests per minute' of service 'analyticsadmin.googleapis.com'.",
+      "status": "RESOURCE_EXHAUSTED"
+     }
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "name": "amplitude preset: User Privacy API v1, remove an Amplitude ID from a job",
+ "metadata": {
+  "docs": "https://amplitude.com/docs/apis/analytics/user-privacy",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "The docs give a limit of 1 request per second but no 429 answer; the chaos body is a guess."
+ },
+ "request": {
+  "method": "DELETE",
+  "host": "amplitude.com",
+  "urlPathPattern": "/api/2/deletions/users/[0-9]+/[0-9-]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "amplitude_id": 1234567,
+   "requested_on_day": "2026-12-04",
+   "requester": "employee@yourcompany.com"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.005,
+    "status": 429,
+    "jsonBody": {
+     "error": "Too many requests"
+    }
+   }
+  ]
+ }
+}

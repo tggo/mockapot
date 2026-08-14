@@ -1,0 +1,70 @@
+{
+ "name": "esputnik preset: get a contact by id",
+ "metadata": {
+  "docs": "https://docs.esputnik.com/reference/getcontact-1",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "eSputnik documents the 429 message \"System limit reached\" but no body format and no Retry-After / rate-limit headers; text/plain is a guess. The docs do not describe a 404 for an unknown id, so every id answers 200. \"id\" comes back as a string here (templating); real eSputnik sends a number."
+ },
+ "request": {
+  "method": "GET",
+  "host": "esputnik.com",
+  "urlPathPattern": "/api/v1/contact/[0-9]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "id": "{{regexExtract request.path '/([^/]+)$'}}",
+   "externalCustomerId": "mock-customer-1",
+   "firstName": "John",
+   "lastName": "Smith",
+   "channels": [
+    {
+     "type": "email",
+     "value": "mail@example.com"
+    },
+    {
+     "type": "sms",
+     "value": "380942583691"
+    }
+   ],
+   "address": {
+    "region": "West",
+    "town": "London",
+    "address": "First str. 1",
+    "postcode": "12345",
+    "countryCode": "GB"
+   },
+   "fields": [
+
+   ],
+   "addressBookId": 1,
+   "groups": [
+    {
+     "id": 1,
+     "name": "Subscribers",
+     "type": "Static"
+    }
+   ],
+   "languageCode": "en",
+   "timeZone": "Europe/London"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 80,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "body": "System limit reached",
+    "headers": {
+     "Content-Type": "text/plain"
+    }
+   }
+  ]
+ }
+}

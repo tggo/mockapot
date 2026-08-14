@@ -1,0 +1,120 @@
+{
+ "name": "intercom preset: retrieve a conversation",
+ "metadata": {
+  "docs": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations/retrieveconversation",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Rate limit: 10,000 calls/min/app (167 per 10 s window), see https://developers.intercom.com/docs/references/rest-api/errors/rate-limiting . The 429 body shape is the standard error.list; the docs show only the code and message text. The reset header is a fixed example value. Shapes follow the MIT-licensed Intercom OpenAPI description 2.14. Every id exists; no 404. The body is trimmed to the main fields of the documented example."
+ },
+ "request": {
+  "method": "GET",
+  "host": "api.intercom.io",
+  "urlPathPattern": "/conversations/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "type": "conversation",
+   "id": "{{regexExtract request.path '/([^/]+)$'}}",
+   "created_at": 1734537511,
+   "updated_at": 1734537511,
+   "waiting_since": null,
+   "snoozed_until": null,
+   "source": {
+    "type": "conversation",
+    "id": "403918334",
+    "delivered_as": "admin_initiated",
+    "subject": "",
+    "body": "<p>this is the message body</p>",
+    "author": {
+     "type": "admin",
+     "id": "991267645",
+     "name": "Ciaran Lee",
+     "email": "admin@email.com"
+    },
+    "attachments": [
+
+    ],
+    "url": null,
+    "redacted": false
+   },
+   "contacts": {
+    "type": "contact.list",
+    "contacts": [
+     {
+      "type": "contact",
+      "id": "6762f1261bb69f9f2193bba7",
+      "external_id": "70"
+     }
+    ]
+   },
+   "open": false,
+   "state": "closed",
+   "read": false,
+   "tags": {
+    "type": "tag.list",
+    "tags": [
+
+    ]
+   },
+   "priority": "not_priority",
+   "title": null,
+   "custom_attributes": {
+   },
+   "conversation_parts": {
+    "type": "conversation_part.list",
+    "conversation_parts": [
+     {
+      "type": "conversation_part",
+      "id": "1",
+      "part_type": "comment",
+      "body": "<p>Okay!</p>",
+      "created_at": 1663597223,
+      "updated_at": 1663597260,
+      "notified_at": 1663597260,
+      "assigned_to": null,
+      "author": {
+       "type": "admin",
+       "id": "274",
+       "name": "Operator",
+       "email": "operator@intercom.io"
+      },
+      "attachments": [
+
+      ],
+      "redacted": false
+     }
+    ],
+    "total_count": 1
+   }
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "X-RateLimit-Limit": "167",
+     "X-RateLimit-Remaining": "0",
+     "X-RateLimit-Reset": "1487332520"
+    },
+    "jsonBody": {
+     "type": "error.list",
+     "request_id": "45b30bd1-75d2-40cc-bb39-74ac133a2836",
+     "errors": [
+      {
+       "code": "rate_limit_exceeded",
+       "message": "Exceeded rate limit of 167 in 10_seconds"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

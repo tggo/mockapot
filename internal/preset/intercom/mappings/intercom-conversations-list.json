@@ -1,0 +1,126 @@
+{
+ "name": "intercom preset: list conversations",
+ "metadata": {
+  "docs": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations/listconversations",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Rate limit: 10,000 calls/min/app (167 per 10 s window), see https://developers.intercom.com/docs/references/rest-api/errors/rate-limiting . The 429 body shape is the standard error.list; the docs show only the code and message text. The reset header is a fixed example value. Shapes follow the MIT-licensed Intercom OpenAPI description 2.14."
+ },
+ "request": {
+  "method": "GET",
+  "host": "api.intercom.io",
+  "urlPath": "/conversations"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "type": "conversation.list",
+   "pages": {
+    "type": "pages",
+    "page": 1,
+    "per_page": 20,
+    "total_pages": 1
+   },
+   "total_count": 1,
+   "conversations": [
+    {
+     "type": "conversation",
+     "id": "471",
+     "created_at": 1734537460,
+     "updated_at": 1734537460,
+     "waiting_since": null,
+     "snoozed_until": null,
+     "source": {
+      "type": "conversation",
+      "id": "403918320",
+      "delivered_as": "admin_initiated",
+      "subject": "",
+      "body": "<p>this is the message body</p>",
+      "author": {
+       "type": "admin",
+       "id": "991267628",
+       "name": "Ciaran Lee",
+       "email": "admin@email.com"
+      },
+      "attachments": [
+
+      ],
+      "url": null,
+      "redacted": false
+     },
+     "contacts": {
+      "type": "contact.list",
+      "contacts": [
+       {
+        "type": "contact",
+        "id": "6762f0f31bb69f9f2193bb8b",
+        "external_id": "70"
+       }
+      ]
+     },
+     "first_contact_reply": null,
+     "admin_assignee_id": 991267715,
+     "team_assignee_id": 5017691,
+     "open": false,
+     "state": "closed",
+     "read": false,
+     "tags": {
+      "type": "tag.list",
+      "tags": [
+
+      ]
+     },
+     "priority": "not_priority",
+     "sla_applied": null,
+     "statistics": null,
+     "conversation_rating": null,
+     "teammates": null,
+     "title": null,
+     "custom_attributes": {
+     },
+     "topics": {
+     },
+     "ticket": null,
+     "linked_objects": {
+      "type": "list",
+      "data": [
+
+      ],
+      "total_count": 0,
+      "has_more": false
+     },
+     "ai_agent": null,
+     "ai_agent_participated": false
+    }
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 200,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "X-RateLimit-Limit": "167",
+     "X-RateLimit-Remaining": "0",
+     "X-RateLimit-Reset": "1487332520"
+    },
+    "jsonBody": {
+     "type": "error.list",
+     "request_id": "45b30bd1-75d2-40cc-bb39-74ac133a2836",
+     "errors": [
+      {
+       "code": "rate_limit_exceeded",
+       "message": "Exceeded rate limit of 167 in 10_seconds"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "name": "amplitude preset: Identify API (form-encoded)",
+ "metadata": {
+  "docs": "https://amplitude.com/docs/apis/analytics/identify",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "UNVERIFIED: the docs page shows no success body; the plain text \"success\" is from memory of the live API. The 429 body reuses the HTTP V2 shape (the docs only say to follow the HTTP V2 throttling guidance)."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api2.amplitude.com",
+  "urlPath": "/identify"
+ },
+ "response": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "text/plain"
+  },
+  "transformers": [
+   "response-template"
+  ],
+  "body": "success",
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 60,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "jsonBody": {
+     "code": 429,
+     "error": "Too many requests for some devices and users",
+     "eps_threshold": 30,
+     "throttled_devices": {
+      "mock-device-1": 60
+     },
+     "throttled_users": {
+      "mock-user-1": 60
+     },
+     "throttled_events": [
+      0
+     ]
+    }
+   }
+  ]
+ }
+}

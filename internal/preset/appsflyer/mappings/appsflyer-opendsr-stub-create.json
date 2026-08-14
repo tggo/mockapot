@@ -1,0 +1,45 @@
+{
+ "name": "appsflyer preset: OpenDSR test (stub) endpoint, create request",
+ "metadata": {
+  "docs": "https://dev.appsflyer.com/hc/reference/create-stub-opendsr-request",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "AppsFlyer documents no rate limit or 429 for OpenDSR; the chaos rule is the documented e511 server error (its HTTP status and message text are inferred). The 201 string fields are documented, their values are invented; the 201 code for production create is assumed from the stub endpoint page."
+ },
+ "request": {
+  "method": "POST",
+  "host": "hq1.appsflyer.com",
+  "urlPath": "/api/gdpr/v1/stub"
+ },
+ "response": {
+  "status": 201,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "subject_request_id": "{{jsonPath request.body '$.subject_request_id'}}",
+   "original_request_id": "{{jsonPath request.body '$.subject_request_id'}}",
+   "expected_completion_time": "{{now}}",
+   "received_time": "{{now}}",
+   "encoded_request": "{{uuid}}",
+   "info": "Request received"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.005,
+    "status": 500,
+    "jsonBody": {
+     "error": {
+      "code": 500,
+      "message": "Internal problem. Wait 60 mins and try again",
+      "af_gdpr_code": "e511"
+     }
+    }
+   }
+  ]
+ }
+}

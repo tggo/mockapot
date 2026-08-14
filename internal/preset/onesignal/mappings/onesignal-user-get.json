@@ -1,0 +1,76 @@
+{
+ "name": "onesignal preset: view user by alias",
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/view-user",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Limits: create/cancel notification 150 req/s/app free (6000 paid); users and subscriptions 1000 req/s/app; view endpoints 1 req/s/app (https://documentation.onesignal.com/reference/rate-limits). The Retry-After header is always sent per the docs; the 5 s value is an estimate."
+ },
+ "request": {
+  "method": "GET",
+  "host": "api.onesignal.com",
+  "urlPathPattern": "/apps/[^/]+/users/by/[^/]+/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "properties": {
+    "tags": {
+    },
+    "country": "US",
+    "first_active": 1673449251,
+    "last_active": 1678126124
+   },
+   "identity": {
+    "external_id": "{{regexExtract request.path '/([^/]+)$'}}",
+    "onesignal_id": "{{uuid}}"
+   },
+   "subscriptions": [
+    {
+     "id": "{{uuid}}",
+     "app_id": "{{regexExtract request.path '/apps/([^/]+)/'}}",
+     "type": "AndroidPush",
+     "token": "mock-fcm-token",
+     "enabled": true,
+     "notification_types": 1,
+     "session_time": 3670,
+     "session_count": 129,
+     "sdk": "",
+     "device_model": "",
+     "device_os": "",
+     "rooted": false,
+     "test_type": 0,
+     "app_version": "",
+     "net_type": 0,
+     "carrier": "",
+     "web_auth": "",
+     "web_p256": ""
+    }
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 100,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "Retry-After": "5"
+    },
+    "jsonBody": {
+     "errors": [
+      {
+       "code": "Rate Limit Exceeded",
+       "title": "API rate limit exceeded"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

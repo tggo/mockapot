@@ -1,0 +1,35 @@
+{
+ "name": "esputnik preset: generate an event (v1, v2, v3)",
+ "metadata": {
+  "docs": "https://docs.esputnik.com/reference/registerevent_2",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "eSputnik documents the 429 message \"System limit reached\" but no body format and no Retry-After / rate-limit headers; text/plain is a guess. UNVERIFIED: the docs define no success body; an empty 200 is assumed. v3 is the documented one, v1/v2 appear in the rate-limit table."
+ },
+ "request": {
+  "method": "POST",
+  "host": "esputnik.com",
+  "urlPathPattern": "/api/v[123]/event"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "body": "",
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 60,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "body": "System limit reached",
+    "headers": {
+     "Content-Type": "text/plain"
+    }
+   }
+  ]
+ }
+}

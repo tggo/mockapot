@@ -1,0 +1,34 @@
+{
+ "name": "amplitude preset: batch upload without api_key, 400 as documented",
+ "priority": 3,
+ "metadata": {
+  "docs": "https://amplitude.com/docs/apis/analytics/batch-event-upload",
+  "source": "public vendor docs, written for mockapot"
+ },
+ "request": {
+  "method": "POST",
+  "host": "api2.amplitude.com",
+  "urlPath": "/batch",
+  "bodyPatterns": [
+   {
+    "doesNotMatch": "(?s).*\"api_key\"\\s*:.*"
+   }
+  ]
+ },
+ "response": {
+  "status": 400,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "code": 400,
+   "error": "Request missing required field",
+   "missing_field": "api_key"
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 120,
+   "sigma": 0.6
+  }
+ }
+}

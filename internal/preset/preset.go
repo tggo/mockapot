@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed github
+//go:embed github amplitude appsflyer esputnik google-analytics-admin intercom onesignal
 var files embed.FS
 
 // Preset is one API: its embedded files and an optional OpenAPI spec to fetch.
@@ -36,6 +36,20 @@ var presets = map[string]Preset{
 		SpecURL: "https://raw.githubusercontent.com/github/rest-api-description/6d14f829a5/descriptions/ghes-3.23/ghes-3.23.json",
 		Spec:    "ghes-3.23.json",
 	},
+	// The vendor presets are hand-written stubs from public docs; see
+	// docs/vendor-presets.md. Only Intercom has a public spec with a
+	// license that allows it (MIT), pinned to one commit of
+	// intercom/Intercom-OpenAPI. The others have no spec here.
+	"amplitude":              {Name: "amplitude"},
+	"appsflyer":              {Name: "appsflyer"},
+	"esputnik":               {Name: "esputnik"},
+	"google-analytics-admin": {Name: "google-analytics-admin"},
+	"intercom": {
+		Name:    "intercom",
+		SpecURL: "https://raw.githubusercontent.com/intercom/Intercom-OpenAPI/43011e3953a4478d6ffe5911f8867c94cd509b9d/descriptions/2.14/api.intercom.io.yaml",
+		Spec:    "intercom-2.14.yaml",
+	},
+	"onesignal": {Name: "onesignal"},
 }
 
 // Names lists the presets.

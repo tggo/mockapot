@@ -1,0 +1,35 @@
+{
+ "name": "onesignal preset: create notification without contents, 400",
+ "priority": 3,
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/push-notification",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "The docs quote this message; the stub fires when none of contents, template_id, email_subject, email_body is in the body (a simplification of the real validation)."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api.onesignal.com",
+  "urlPath": "/notifications",
+  "bodyPatterns": [
+   {
+    "doesNotMatch": "(?s).*\"(contents|template_id|email_body|email_subject)\"\\s*:.*"
+   }
+  ]
+ },
+ "response": {
+  "status": 400,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "errors": [
+    "Message Notifications must have English language content"
+   ]
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 100,
+   "sigma": 0.5
+  }
+ }
+}

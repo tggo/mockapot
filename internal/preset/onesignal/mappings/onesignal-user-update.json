@@ -1,0 +1,50 @@
+{
+ "name": "onesignal preset: update user by alias (202)",
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/update-user",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Limits: create/cancel notification 150 req/s/app free (6000 paid); users and subscriptions 1000 req/s/app; view endpoints 1 req/s/app (https://documentation.onesignal.com/reference/rate-limits). The Retry-After header is always sent per the docs; the 5 s value is an estimate. The properties block is a fixed example; sent tags are not echoed."
+ },
+ "request": {
+  "method": "PATCH",
+  "host": "api.onesignal.com",
+  "urlPathPattern": "/apps/[^/]+/users/by/[^/]+/[^/]+"
+ },
+ "response": {
+  "status": 202,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+   "properties": {
+    "language": "en",
+    "timezone_id": "America/Los_Angeles",
+    "country": "US",
+    "first_active": 1678215680,
+    "last_active": 1678215682
+   }
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 150,
+   "sigma": 0.6
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "Retry-After": "5"
+    },
+    "jsonBody": {
+     "errors": [
+      {
+       "code": "Rate Limit Exceeded",
+       "title": "API rate limit exceeded"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

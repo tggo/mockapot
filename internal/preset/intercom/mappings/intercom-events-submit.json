@@ -1,0 +1,46 @@
+{
+ "name": "intercom preset: submit a data event (202)",
+ "metadata": {
+  "docs": "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/data-events/createdataevent",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Rate limit: 10,000 calls/min/app (167 per 10 s window), see https://developers.intercom.com/docs/references/rest-api/errors/rate-limiting . The 429 body shape is the standard error.list; the docs show only the code and message text. The reset header is a fixed example value. Shapes follow the MIT-licensed Intercom OpenAPI description 2.14. The OpenAPI description defines 202 without a body."
+ },
+ "request": {
+  "method": "POST",
+  "host": "api.intercom.io",
+  "urlPath": "/events"
+ },
+ "response": {
+  "status": 202,
+  "transformers": [
+   "response-template"
+  ],
+  "body": "",
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 120,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "X-RateLimit-Limit": "167",
+     "X-RateLimit-Remaining": "0",
+     "X-RateLimit-Reset": "1487332520"
+    },
+    "jsonBody": {
+     "type": "error.list",
+     "request_id": "45b30bd1-75d2-40cc-bb39-74ac133a2836",
+     "errors": [
+      {
+       "code": "rate_limit_exceeded",
+       "message": "Exceeded rate limit of 167 in 10_seconds"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

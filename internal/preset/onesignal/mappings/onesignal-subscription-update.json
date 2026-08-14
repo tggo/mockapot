@@ -1,0 +1,43 @@
+{
+ "name": "onesignal preset: update subscription",
+ "metadata": {
+  "docs": "https://documentation.onesignal.com/reference/update-subscription",
+  "source": "public vendor docs, written for mockapot",
+  "notes": "Limits: create/cancel notification 150 req/s/app free (6000 paid); users and subscriptions 1000 req/s/app; view endpoints 1 req/s/app (https://documentation.onesignal.com/reference/rate-limits). The Retry-After header is always sent per the docs; the 5 s value is an estimate."
+ },
+ "request": {
+  "method": "PATCH",
+  "host": "api.onesignal.com",
+  "urlPathPattern": "/apps/[^/]+/subscriptions/[^/]+"
+ },
+ "response": {
+  "status": 200,
+  "transformers": [
+   "response-template"
+  ],
+  "jsonBody": {
+  },
+  "delayDistribution": {
+   "type": "lognormal",
+   "median": 120,
+   "sigma": 0.5
+  },
+  "chaos": [
+   {
+    "rate": 0.01,
+    "status": 429,
+    "headers": {
+     "Retry-After": "5"
+    },
+    "jsonBody": {
+     "errors": [
+      {
+       "code": "Rate Limit Exceeded",
+       "title": "API rate limit exceeded"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

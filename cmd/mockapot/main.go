@@ -45,7 +45,7 @@ func main() {
 	proxyMode := flag.Bool("proxy", false, "also act as an HTTP(S) proxy: clients set HTTPS_PROXY=http://<addr> and trust <dir>/ca/ca.pem (made on first use)")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
 	presetName := flag.String("preset", "", "add ready-made mocks for APIs into -dir (never overwrites), comma-separated: "+strings.Join(preset.Names(), ", "))
-	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~160 MB RAM after a ~650 MB load peak; answers endpoints no rule or stub covers)")
+	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~160 MB RAM after a ~650 MB load peak; Intercom: 0.9 MB, version 2.14; other presets have no spec; answers endpoints no rule or stub covers)")
 	maxBody := flag.Int64("max-body", server.DefaultMaxRequestBody>>20, "largest request body in MB; bigger ones get 413")
 	serve := flag.Bool("serve", false, "deployed mode for shared test environments and load tests: stubs, specs and presets only (no -llm, -record, -import-har), admin writes need -admin-token, no requests.jsonl unless -journal-file; see docs/deploy.md")
 	adminToken := flag.String("admin-token", os.Getenv("MOCKAPOT_ADMIN_TOKEN"), "require Authorization: Bearer <token> for admin changes (env MOCKAPOT_ADMIN_TOKEN)")
