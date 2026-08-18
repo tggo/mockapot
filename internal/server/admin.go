@@ -120,7 +120,7 @@ func (s *Server) adminRoutes() http.Handler {
 			specs = append(specs, sp.Name)
 		}
 		writeJSON(w, 200, map[string]any{
-			"mode": s.Mode(), "proxy": s.CA != nil, "latency": stub.LatencyName(s.Stubs.Latency()), "chaos": stub.ChaosName(s.Stubs.Chaos()), "uptimeSec": int(time.Since(s.start).Seconds()),
+			"mode": s.Mode(), "proxy": s.CA != nil, "readOnly": s.Serve && s.AdminToken == "", "serve": s.Serve, "latency": stub.LatencyName(s.Stubs.Latency()), "chaos": stub.ChaosName(s.Stubs.Chaos()), "uptimeSec": int(time.Since(s.start).Seconds()),
 			"mappings": s.Stubs.Len(), "specs": specs, "resources": s.resourceNames(),
 			"llm":    map[string]any{"configured": s.LLM != nil, "on": on, "hint": hint, "model": s.model()},
 			"counts": s.Journal.Counts(),
@@ -214,6 +214,8 @@ func (s *Server) adminRoutes() http.Handler {
 			select {
 			case <-r.Context().Done():
 				return
+			case <-s.stopping():
+				return // shutting down: a dashboard must not hold the process open
 			case <-ping.C:
 				fmt.Fprint(w, ": ping\n\n")
 			case e := <-ch:

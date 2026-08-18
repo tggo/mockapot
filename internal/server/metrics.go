@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,9 +67,13 @@ func (m *metrics) observe(source, stub string, status int, seconds float64, chao
 
 func (m *metrics) write(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	// Render under the lock, send without it: a slow scraper must not block
+	// observe() for the mock traffic.
+	var buf bytes.Buffer
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.writeTo(w)
+	m.writeTo(&buf)
+	m.mu.Unlock()
+	w.Write(buf.Bytes())
 }
 
 func (m *metrics) writeTo(w io.Writer) {

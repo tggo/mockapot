@@ -66,7 +66,9 @@ type Server struct {
 	// admin request that changes something.
 	AdminToken    string
 	ready         atomic.Bool
-	journalSample float64 // see SetJournalSample; set to 1 by Init when unset
+	stopOnce      sync.Once
+	stop          chan struct{} // closed by StartShutdown
+	journalSample float64       // see SetJournalSample; set to 1 by Init when unset
 	sampleSet     bool
 	metrics       metrics
 
@@ -87,6 +89,7 @@ func (s *Server) Init(llmOn bool, hint string) {
 		s.journalSample = 1
 	}
 	s.ready.Store(true)
+	s.stop = make(chan struct{})
 	if s.Journal == nil {
 		s.Journal, _ = journal.New(500, "")
 	}
@@ -292,6 +295,13 @@ func (s *Server) ImportHAR(raw []byte, pinHost bool) (int, int, error) {
 	return len(files), len(skipped), err
 }
 
+// StartShutdown ends long-lived admin streams (dashboard feeds), which
+// http.Server.Shutdown would otherwise wait for until its deadline.
+// Register it with http.Server.RegisterOnShutdown.
+func (s *Server) StartShutdown() { s.stopOnce.Do(func() { close(s.stop) }) }
+
+func (s *Server) stopping() <-chan struct{} { return s.stop }
+
 // SetReady flips /__ready: true once stubs are loaded, false when shutting
 // down so the load balancer stops sending before the listener closes.
 func (s *Server) SetReady(v bool) { s.ready.Store(v) }
@@ -318,9 +328,13 @@ func (s *Server) adminWriteAllowed(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
 	}
+	// Verification is a read, even though WireMock made it a POST.
+	if r.Method == http.MethodPost && (r.URL.Path == "/__admin/requests/count" || r.URL.Path == "/__admin/requests/find") {
+		return true
+	}
 	if s.AdminToken != "" {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		return subtle.ConstantTimeCompare([]byte(got), []byte(s.AdminToken)) == 1
+		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		return ok && subtle.ConstantTimeCompare([]byte(got), []byte(s.AdminToken)) == 1
 	}
 	return !s.Serve
 }

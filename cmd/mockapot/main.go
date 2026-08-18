@@ -179,6 +179,7 @@ func main() {
 // Hijacked connections (proxy tunnels, faults) are not waited for.
 func listen(srv *server.Server, addr string, delay, timeout time.Duration) {
 	hs := &http.Server{Addr: addr, Handler: srv, ReadHeaderTimeout: 30 * time.Second}
+	hs.RegisterOnShutdown(srv.StartShutdown) // close dashboard feeds, or Shutdown waits for them
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	errc := make(chan error, 1)

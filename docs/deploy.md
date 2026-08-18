@@ -15,7 +15,7 @@ docker run -p 8080:8080 -v $PWD/mocks:/mocks:ro ghcr.io/tggo/mockapot -serve
 |---|---|---|
 | Answers from | stubs, state, git, record, OpenAPI, LLM | stubs, state, git, OpenAPI |
 | `-llm`, `-record`, `-import-har` | allowed | refused at start |
-| Admin API reads (`GET /__admin/...`, dashboard) | open | open |
+| Admin API reads (`GET /__admin/...`, dashboard, `POST /__admin/requests/count` and `/find`) | open | open |
 | Admin API changes (`POST`, `PUT`, `DELETE`) | open | only with `-admin-token` (`Authorization: Bearer …`) |
 | `requests.jsonl` | `<dir>/requests.jsonl` | none (set `-journal-file` to keep one) |
 
@@ -45,8 +45,9 @@ all 350 in-flight requests answered 200, clean exit 0.58 s after the signal;
 the remaining client errors were `connection refused` (new connections after
 the listener closed), none were cut mid-request.
 
-Proxy tunnels and simulated faults take over their connection, so shutdown
-does not wait for them.
+Open dashboards (the live feed) are closed when shutdown starts, so they do
+not hold the process until the deadline. Proxy tunnels and simulated faults
+take over their connection, so shutdown does not wait for them.
 
 ## Journal under load
 

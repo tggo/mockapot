@@ -1,9 +1,12 @@
 package server
 
 import (
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tggo/mockapot/internal/journal"
 )
@@ -126,5 +129,47 @@ func TestSubscriberCap(t *testing.T) {
 	j.Unsubscribe(chans[0])
 	if j.Subscribe() == nil {
 		t.Fatal("a freed slot must be usable")
+	}
+}
+
+// A bare token without "Bearer " is refused; verification reads need no token.
+func TestAdminTokenNeedsBearerAndVerifyIsRead(t *testing.T) {
+	s := stubServer(t)
+	s.Serve, s.AdminToken = true, "t0ken"
+	req := httptest.NewRequest("POST", "/__admin/reload", nil)
+	req.Header.Set("Authorization", "t0ken")
+	rr := httptest.NewRecorder()
+	s.ServeHTTP(rr, req)
+	if rr.Code != 403 {
+		t.Fatalf("bare token: %d", rr.Code)
+	}
+	s.AdminToken = ""
+	if rr := do(s, "POST", "/__admin/requests/count", `{"method":"GET"}`); rr.Code != 200 {
+		t.Fatalf("count in serve: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := do(s, "POST", "/__admin/requests/find", `{"method":"GET"}`); rr.Code != 200 {
+		t.Fatalf("find in serve: %d", rr.Code)
+	}
+	if st := do(s, "GET", "/__admin/status", "").Body.String(); !strings.Contains(st, `"readOnly": true`) {
+		t.Fatalf("status: %s", st)
+	}
+}
+
+// An open dashboard feed must end when shutdown starts.
+func TestEventsEndOnShutdown(t *testing.T) {
+	s := stubServer(t)
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	resp, err := http.Get(ts.URL + "/__admin/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { io.Copy(io.Discard, resp.Body); close(done) }()
+	s.StartShutdown()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("event stream still open after StartShutdown")
 	}
 }
