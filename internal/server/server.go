@@ -219,7 +219,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 			out.detail = wr.Chaos
 		}
 		if err != nil && (errors.Is(err, stub.ErrFault) || r.Context().Err() != nil) {
-			out.detail = err.Error() // a fault or a client that left: nothing more to send
+			// A fault or a client that left: nothing more to send. Keep the
+			// chaos rule name when chaos caused it.
+			out.detail = strings.TrimPrefix(out.detail+"; ", "; ") + err.Error()
 			if rec, ok := w.(*recorder); ok {
 				rec.status = 0
 			}
@@ -228,7 +230,11 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		// Rendered now, while r is valid; sent after this response.
+		// Rendered now, while r is valid; sent after this response. A chaos
+		// answer or a fault is a failed call: its webhooks do not fire.
+		if wr.Chaos != "" || err != nil {
+			return
+		}
 		if out.webhooks = m.Webhooks(r, body); len(out.webhooks) > 0 {
 			out.detail = strings.TrimPrefix(out.detail+"; ", "; ") + fmt.Sprintf("%d webhook(s) queued", len(out.webhooks))
 		}

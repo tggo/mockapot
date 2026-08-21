@@ -174,17 +174,25 @@ func (s *Server) adminRoutes() http.Handler {
 	})
 	mux.HandleFunc("POST /__admin/chaos", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Chaos string  `json:"chaos"`
+			Chaos *string `json:"chaos"`
 			Seed  *uint64 `json:"seed"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, 400, map[string]string{"error": `want {"chaos": "off" | "on" | "x3", "seed": 42}`})
+		want := `want {"chaos": "off" | "on" | "x3", "seed": 42}, at least one of them`
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Chaos == nil && req.Seed == nil) {
+			writeJSON(w, 400, map[string]string{"error": want})
 			return
 		}
-		f, err := stub.ParseChaos(req.Chaos)
-		if err != nil {
-			writeJSON(w, 400, map[string]string{"error": err.Error()})
-			return
+		f := s.Stubs.Chaos() // seed alone keeps the current factor
+		if req.Chaos != nil {
+			if *req.Chaos == "" {
+				writeJSON(w, 400, map[string]string{"error": want})
+				return
+			}
+			var err error
+			if f, err = stub.ParseChaos(*req.Chaos); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
 		}
 		if req.Seed != nil {
 			s.Stubs.SeedChaos(*req.Seed)

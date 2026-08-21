@@ -17,7 +17,8 @@ const chaosStub = `{"request":{"urlPath":"/c"},"response":{"status":200,"body":"
 // interval (200 ± 2.576·√196 ≈ 164..236).
 func TestChaosRate(t *testing.T) {
 	s := stubServer(t, chaosStub)
-	if rr := do(s, "POST", "/__admin/chaos", `{"chaos":"on"}`); rr.Code != 200 {
+	// Seeded, so the test cannot flake; the bound still checks the rate.
+	if rr := do(s, "POST", "/__admin/chaos", `{"chaos":"on","seed":7}`); rr.Code != 200 {
 		t.Fatal(rr.Body.String())
 	}
 	n429 := 0
@@ -128,5 +129,42 @@ func TestChaosValidated(t *testing.T) {
 		if rr := do(s, "POST", "/__admin/chaos", bad); rr.Code != 400 {
 			t.Errorf("%s: %d", bad, rr.Code)
 		}
+	}
+}
+
+// A seed alone keeps chaos on; an empty body or "" is a 400.
+func TestChaosSeedOnlyKeepsFactor(t *testing.T) {
+	s := stubServer(t, chaosStub)
+	do(s, "POST", "/__admin/chaos", `{"chaos":"x2"}`)
+	if rr := do(s, "POST", "/__admin/chaos", `{"seed":42}`); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"x2"`) {
+		t.Fatalf("seed only: %d %s", rr.Code, rr.Body.String())
+	}
+	for _, b := range []string{`{}`, `{"chaos":""}`} {
+		if rr := do(s, "POST", "/__admin/chaos", b); rr.Code != 400 {
+			t.Fatalf("%s: %d", b, rr.Code)
+		}
+	}
+}
+
+// A chaos answer is a failed call: the stub's webhook must not fire, and the
+// journal names the rule.
+func TestChaosSkipsWebhooks(t *testing.T) {
+	hits := make(chan struct{}, 10)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits <- struct{}{} }))
+	defer hook.Close()
+	s := stubServer(t, `{"request":{"method":"GET","urlPath":"/w"},
+	  "response":{"status":200,"body":"ok","chaos":[{"rate":1,"status":503}]},
+	  "serveEventListeners":[{"name":"webhook","parameters":{"method":"POST","url":"`+hook.URL+`"}}]}`)
+	do(s, "POST", "/__admin/chaos", `{"chaos":"on"}`)
+	if rr := call(s, "GET", "/w", "", nil); rr.Code != 503 {
+		t.Fatalf("want chaos 503, got %d", rr.Code)
+	}
+	select {
+	case <-hits:
+		t.Fatal("webhook fired on a chaos answer")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if e := s.Journal.List("", 1)[0]; !e.Chaos || strings.Contains(e.Detail, "webhook") {
+		t.Fatalf("journal: %+v", e)
 	}
 }
