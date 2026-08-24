@@ -160,6 +160,10 @@ func (s *Server) adminRoutes() http.Handler {
 			writeJSON(w, 400, map[string]string{"error": `want {"latency": "off" | "real" | "x3"}`})
 			return
 		}
+		if req.Latency == "" {
+			writeJSON(w, 400, map[string]string{"error": `want {"latency": "off" | "real" | "x3"}`})
+			return
+		}
 		f, err := stub.ParseLatency(req.Latency)
 		if err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})

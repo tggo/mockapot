@@ -178,7 +178,10 @@ func (s *Store) Reload() error {
 			Mappings []*Mapping `json:"mappings"`
 		}
 		if json.Unmarshal(raw, &many) == nil && len(many.Mappings) > 0 {
-			for _, m := range many.Mappings {
+			for i, m := range many.Mappings {
+				if err := m.validate(); err != nil {
+					return fmt.Errorf("%s: mappings[%d]: %w", f, i, err)
+				}
 				m.file = f
 			}
 			all = append(all, many.Mappings...)
@@ -186,6 +189,9 @@ func (s *Store) Reload() error {
 		}
 		var one Mapping
 		if err := json.Unmarshal(raw, &one); err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		if err := one.validate(); err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}
 		one.file = f
@@ -487,6 +493,26 @@ func Match(q Request, r *http.Request, body []byte) bool {
 }
 
 // Add validates raw as one WireMock mapping and saves it under mappings/.
+// validate runs the checks a mapping must pass both when it is added over
+// the API and when it is read from disk.
+func (m *Mapping) validate() error {
+	if err := m.Request.check(); err != nil {
+		return err
+	}
+	if err := checkChaos(m.Response.Chaos); err != nil {
+		return err
+	}
+	if err := m.Response.checkTiming(); err != nil {
+		return err
+	}
+	for _, l := range m.ServeEventListeners {
+		if err := l.check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) Add(prefix string, raw []byte) (string, error) {
 	var m Mapping
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -496,19 +522,8 @@ func (s *Store) Add(prefix string, raw []byte) (string, error) {
 		m.Request.URLPattern == "" && m.Request.URLPathPattern == "" {
 		return "", fmt.Errorf("mapping needs request.method or a url matcher")
 	}
-	if err := m.Request.check(); err != nil {
+	if err := m.validate(); err != nil {
 		return "", err
-	}
-	if err := checkChaos(m.Response.Chaos); err != nil {
-		return "", err
-	}
-	if err := m.Response.checkTiming(); err != nil {
-		return "", err
-	}
-	for _, l := range m.ServeEventListeners {
-		if err := l.check(); err != nil {
-			return "", err
-		}
 	}
 	if r := m.Response; r.Prompt != "" && (r.Body != "" || len(r.JSONBody) > 0 || r.Base64Body != "" || r.BodyFileName != "" || r.ProxyBaseURL != "") {
 		return "", fmt.Errorf("response.prompt replaces the body: drop body/jsonBody/base64Body/bodyFileName/proxyBaseUrl")

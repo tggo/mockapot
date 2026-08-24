@@ -61,3 +61,12 @@ func TestLognormalValidated(t *testing.T) {
 		t.Fatalf("%d %s", rr.Code, rr.Body.String())
 	}
 }
+
+func TestLatencyEmptyIs400(t *testing.T) {
+	s := stubServer(t)
+	for _, b := range []string{`{}`, `{"latency":""}`} {
+		if rr := do(s, "POST", "/__admin/latency", b); rr.Code != 400 {
+			t.Fatalf("%s: %d", b, rr.Code)
+		}
+	}
+}
