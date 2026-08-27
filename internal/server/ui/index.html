@@ -69,7 +69,7 @@ button,input,textarea{font:inherit;color:inherit}
 .in:focus{outline:2px solid var(--acc);outline-offset:-1px}
 textarea.in{height:auto;padding:6px 8px;resize:vertical;width:100%;min-height:150px;line-height:1.5}
 .b{height:24px;padding:0 9px;background:transparent;border:1px solid var(--ui);cursor:pointer;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-.b:disabled{opacity:.45;cursor:not-allowed}
+.b:disabled,.in:disabled{opacity:.45;cursor:not-allowed}
 .b:hover{border-color:var(--acc)}
 .b:active{transform:translateY(1px)}
 .b-pri{background:var(--ink);color:var(--paper);border-color:var(--ink)}
@@ -105,6 +105,13 @@ textarea.in{height:auto;padding:6px 8px;resize:vertical;width:100%;min-height:15
 .hints .why{margin:4px 0 0;padding-left:14px;color:var(--dim)}
 .hints .why li{border:0;padding:1px 0;overflow-wrap:anywhere}
 .c-miss,.c-error{background:var(--red);color:var(--red-ink)}
+/* chaos: outlined, not filled, so it reads as a flag on a row next to its source chip */
+.c-chaos{background:transparent;color:var(--amber-text);box-shadow:inset 0 0 0 1px currentColor;margin-left:4px}
+.c-ro{background:var(--ink);color:var(--paper);margin-left:-6px}
+.c[hidden]{display:none}
+.dly{white-space:nowrap}
+.wr:disabled{border-style:dashed}
+label.chk:has(:disabled){opacity:.45;cursor:not-allowed}
 .inv{display:inline-block;background:var(--ink);color:var(--paper);padding:0 5px;font-weight:700;font-size:10.5px;line-height:16px;letter-spacing:.06em}
 .st4{color:var(--amber-text);font-weight:700} .st5{color:var(--red);font-weight:700}
 
@@ -320,13 +327,14 @@ kbd{font:inherit;font-size:10.5px}
     <span class="tele tn">
       <span title="live stream"><span class="fresh off" id="dot"></span> <span id="conn">offline</span></span>
       <span><span class="k">mode</span> <b id="mode">—</b></span>
+      <span class="c c-ro" id="roChip" hidden>read-only</span>
       <span><span class="k">up</span> <b id="uptime">—</b></span>
       <span><span class="k">stubs</span> <b id="nStubs">—</b></span>
       <span id="specChip"><span class="k">specs</span> <b id="nSpecs">—</b></span>
       <span class="llmctl">
         <span class="ai">◆ LLM</span>
         <button class="sw" id="llmSw" role="switch" aria-checked="false" aria-label="LLM fallback"><i></i><span id="swState">OFF</span></button>
-        <input class="in" id="hint" placeholder="hint, e.g. Google Calendar API v3" aria-label="LLM hint (saved on Enter or blur)">
+        <input class="in wr" id="hint" placeholder="hint, e.g. Google Calendar API v3" aria-label="LLM hint (saved on Enter or blur)">
         <span class="note" id="model"></span>
       </span>
       <button class="b" id="theme" aria-label="Toggle theme">theme</button>
@@ -352,7 +360,7 @@ kbd{font:inherit;font-size:10.5px}
     <section class="panel" id="center">
       <div id="llmMobile">
         <button class="sw" id="llmSw2" role="switch" aria-checked="false" aria-label="LLM fallback"><i></i><span id="swState2">◆ LLM OFF</span></button>
-        <input class="in" id="hint2" placeholder="LLM hint" aria-label="LLM hint">
+        <input class="in wr" id="hint2" placeholder="LLM hint" aria-label="LLM hint">
       </div>
       <div class="h">
         <span class="h-t" role="tablist" aria-label="View">
@@ -365,18 +373,18 @@ kbd{font:inherit;font-size:10.5px}
         <span id="logTools" style="display:contents">
           <input class="in" id="q" placeholder="filter  /" aria-label="Filter requests">
           <button class="b" id="pause" aria-pressed="false">pause</button>
-          <button class="b b-bad" id="clear">clear</button>
+          <button class="b b-bad wr" id="clear">clear</button>
           <a class="b" id="exportHar" href="/__admin/requests.har" download="mockapot.har" title="Download the journal as HAR (mockapot.har)">export har</a>
         </span>
         <span id="stubTools" style="display:none">
           <input type="file" id="harFile" accept=".har,.json,application/json" hidden aria-label="HAR file to import">
-          <label class="chk" title="Proxy mode: match each stub on the host it was recorded from (?host=true)"><input type="checkbox" id="harHost"> pin host</label>
-          <button class="b" id="harBtn" title="Create one stub per call in a HAR file">import har</button>
-          <button class="b" id="reload">reload from disk</button>
+          <label class="chk" title="Proxy mode: match each stub on the host it was recorded from (?host=true)"><input type="checkbox" id="harHost" class="wr"> pin host</label>
+          <button class="b wr" id="harBtn" title="Create one stub per call in a HAR file">import har</button>
+          <button class="b wr" id="reload">reload from disk</button>
         </span>
         <span id="resTools" style="display:none">
-          <label class="chk" id="gitToo" hidden><input type="checkbox" id="gitToo-cb"> also delete pushed git repos</label>
-          <button class="b b-bad" id="resetRes">reset state</button>
+          <label class="chk" id="gitToo" hidden><input type="checkbox" id="gitToo-cb" class="wr"> also delete pushed git repos</label>
+          <button class="b b-bad wr" id="resetRes">reset state</button>
         </span>
       </div>
       <div class="scroll" id="logView" role="tabpanel" aria-labelledby="tab-log">
@@ -396,7 +404,7 @@ kbd{font:inherit;font-size:10.5px}
   "request":  { "method": "GET", "urlPath": "/v1/hello" },
   "response": { "status": 200, "jsonBody": { "hello": "world" } }
 }</textarea>
-            <div class="acts" style="margin-top:6px"><button class="b b-pri" id="addStub">save stub</button><span class="note" id="addMsg"></span></div>
+            <div class="acts" style="margin-top:6px"><button class="b b-pri wr" id="addStub">save stub</button><span class="note" id="addMsg"></span></div>
           </div>
         </details>
       </div>
@@ -415,7 +423,7 @@ kbd{font:inherit;font-size:10.5px}
   "conflictStatus": 409,
   "defaults": { "id": "{{seq}}" }
 }'></textarea>
-            <div class="acts" style="margin-top:6px"><button class="b b-pri" id="addRule">save rule</button><span class="note" id="ruleMsg" role="status"></span></div>
+            <div class="acts" style="margin-top:6px"><button class="b b-pri wr" id="addRule">save rule</button><span class="note" id="ruleMsg" role="status"></span></div>
           </div>
         </details>
       </div>
@@ -460,8 +468,17 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); };
 
-const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [], tab: "meta", view: "log" };
+const state = { entries: [], byId: new Map(), source: "", q: "", paused: false, selected: null, buffer: [], tab: "meta", view: "log", ro: false };
 const MAX = 500;
+/* read-only: the server answers every admin write with 403, so write controls are disabled up front */
+const RO_MSG = "read-only: start without -serve or with -admin-token";
+const lockRO = (b) => { if (state.ro) { b.disabled = true; b.title = RO_MSG; } };
+function applyRO(ro) {
+  state.ro = ro; $("roChip").hidden = !ro; $("roChip").title = RO_MSG;
+  if (!ro) return;
+  document.querySelectorAll(".wr").forEach(lockRO);
+  for (const t of [$("newStub"), $("newRule")]) { t.readOnly = true; t.title = RO_MSG; }
+}
 const SOURCES = ["stub", "state", "spec", "llm", "rec", "proxy", "webhook", "git", "miss", "error"];
 $("selfUrl").textContent = location.origin;
 
@@ -482,13 +499,14 @@ function setCounts(c) {
 async function loadStatus() {
   try {
     const s = await api("/status");
+    applyRO(!!s.readOnly);
     $("mode").textContent = s.mode; $("mode").title = s.mode; $("mode").style.color = s.mode.startsWith("record") ? "var(--amber-text)" : "";
     $("uptime").textContent = fmtUp(s.uptimeSec);
     $("nStubs").textContent = s.mappings;
     $("nSpecs").textContent = s.specs.length; $("specChip").title = s.specs.join("\n") || "no specs in <dir>/specs";
     for (const sw of [$("llmSw"), $("llmSw2")]) {
-      sw.disabled = !s.llm.configured;
-      sw.title = s.llm.configured ? "" : "start with LLM_BASE_URL + LLM_API_KEY, CERBER_URL + CERBER_API_KEY or ANTHROPIC_API_KEY to enable";
+      sw.disabled = !s.llm.configured || state.ro;
+      sw.title = state.ro ? RO_MSG : s.llm.configured ? "" : "start with LLM_BASE_URL + LLM_API_KEY, CERBER_URL + CERBER_API_KEY or ANTHROPIC_API_KEY to enable";
       sw.setAttribute("aria-checked", String(s.llm.on));
     }
     $("swState").textContent = s.llm.on ? "ON" : "OFF";
@@ -516,7 +534,7 @@ const srcLabel = (s) => s === "llm" ? "◆ llm" : s;
 function matches(e) {
   if (state.source && e.source !== state.source) return false;
   if (!state.q) return true;
-  return (e.method + " " + (e.proxied ? e.host : "") + e.uri + " " + (noAnswer(e) ? "fail " : "") + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
+  return (e.method + " " + (e.proxied ? e.host : "") + e.uri + " " + (noAnswer(e) ? "fail " : "") + (e.chaos ? "chaos " : "") + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
 }
 // A webhook's uri is the full target URL: show host dimmed and the path after it, like proxied rows.
 function target(e) {
@@ -531,7 +549,7 @@ function row(e, isNew) {
   const st = String(e.status)[0], tg = target(e);
   const tr = el("tr", { "data-id": e.id, tabindex: "0", "aria-selected": String(state.selected === e.id), class: "r-" + e.source + (noAnswer(e) ? " nores" : "") + (isNew ? " new" : "") },
     el("td", { class: "t tn", text: time(e.time) }),
-    el("td", {}, el("span", { class: "c c-" + e.source, text: srcLabel(e.source) })),
+    el("td", {}, el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }), e.chaos ? el("span", { class: "c c-chaos", text: "chaos", title: e.detail || "answered by a chaos rule" }) : ""),
     el("td", { class: "tn" + (st === "4" ? " st4" : st === "5" || noAnswer(e) ? " st5" : ""), text: noAnswer(e) ? "fail" : e.status, title: noAnswer(e) ? (e.detail || "no response") : "" }),
     el("td", { class: "m m-" + e.method, text: e.method }),
     el("td", { class: "uri", title: tg.title },
@@ -722,7 +740,7 @@ async function select(id, keepScroll) {
         // The journal keeps only the first 64 KB: a pinned stub would be cut JSON or half a file.
         bPin.disabled = true; bPin.title = "response over 64 KB is stored truncated; pinning it would save a broken stub";
       }
-      bPin.onclick = () => pin(e); acts.append(bPin);
+      lockRO(bPin); bPin.onclick = () => pin(e); acts.append(bPin);
     }
     // mapping is a stub file for stub/llm/rec; for state it is a resource rule name (no file to show).
     if (e.mapping && e.source !== "state") {
@@ -737,11 +755,15 @@ async function select(id, keepScroll) {
     }
     const kv = el("dl", { class: "kv tn" });
     const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; const dd = el("dd", { class: cls || "" }); typeof v === "string" || typeof v === "number" ? dd.textContent = v : dd.append(v); kv.append(el("dt", { text: k }), dd); };
-    add("source", el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }));
+    add("source", el("span", {}, el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }), e.chaos ? el("span", { class: "c c-chaos", text: "chaos" }) : ""));
     add(e.source === "state" ? "rule" : e.source === "proxy" ? "proxy stub" : wh ? "fired by stub" : "stub file", e.mapping);
     add(e.source === "proxy" ? "upstream" : "detail", e.detail, e.source === "error" || noAnswer(e) || /failed/.test(e.detail || "") ? "err" : "");
     add("status", noAnswer(e) ? "no response (target unreachable)" : e.status, noAnswer(e) ? "err" : "");
-    add("total", e.durationMs.toFixed(1) + " ms");
+    if (e.delayMs > 0) {
+      add("total", el("span", {}, el("span", { class: "dly", text: e.durationMs.toFixed(1) + " ms" }),
+        el("span", { class: "note dly", text: " · injected delay " + e.delayMs.toFixed(0) + " ms" }),
+        el("span", { class: "note dly", text: " · processing " + Math.max(0, e.durationMs - e.delayMs).toFixed(0) + " ms" })));
+    } else add("total", e.durationMs.toFixed(1) + " ms");
     add("◆ llm", e.llmMs ? e.llmMs.toFixed(0) + " ms" : "");
     add("time", new Date(e.time).toISOString());
     add(wh ? "target" : "host", e.proxied ? e.proxied + "://" + e.host + " (via proxy)" : e.host); add(wh ? "sent by" : "client", e.remote);
@@ -815,7 +837,7 @@ async function loadStubs(focusFile) {
     const origin = file.split("-")[0];
     const src = { llm: "llm", rec: "rec" }[origin] || "stub";
     const rq = mapping.request, st = String(mapping.response.status || 200);
-    const del = el("button", { class: "b b-bad", text: "delete", "aria-label": "Delete " + file });
+    const del = el("button", { class: "b b-bad", text: "delete", "aria-label": "Delete " + file }); lockRO(del);
     const disarm = () => { clearTimeout(del._t); del.classList.remove("armed"); del.textContent = "delete"; del.setAttribute("aria-label", "Delete " + file); };
     del.onblur = disarm;
     del.onclick = async () => {
