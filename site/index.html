@@ -156,6 +156,15 @@ mockapot -dir mocks -llm -llm-hint "Google Calendar API v3"</pre></div>
       <div class="code"><pre tabindex="0">mockapot -dir mocks -preset github</pre></div>
     </article>
 
+    <article class="card wide">
+      <h3>Vendor presets: Amplitude, AppsFlyer, eSputnik, Google Analytics, Intercom, OneSignal</h3>
+      <p>Ready stubs for the analytics, attribution, CRM and push APIs services usually call: event ingestion, user and contact lookup and update, deletion and GDPR requests, push send. Written from each vendor's public API reference; every stub links the doc page it follows in <code>metadata.docs</code>. Each stub is pinned to the vendor's host for proxy mode and also written under <code>/&lt;preset&gt;/</code> for a service whose base URL points at mockapot.</p>
+      <p>Stubs carry an estimated lognormal latency and a chaos rule with the vendor's documented rate-limit answer, both inactive until you turn them on. <code>-preset intercom -preset-spec</code> adds Intercom's MIT-licensed OpenAPI spec.</p>
+      <div class="code"><pre tabindex="0">mockapot -dir mocks -preset intercom,onesignal,amplitude
+curl -X POST localhost:8080/intercom/contacts/search \
+  -H 'Authorization: Bearer test' -d '{}'</pre></div>
+    </article>
+
   </div>
 
   <h3 class="group" style="margin-top:3rem">Run the service unchanged</h3>
@@ -170,13 +179,27 @@ curl -x http://localhost:8080 --cacert mocks/ca/ca.pem https://api.stripe.com/v1
     </article>
 
     <article class="card">
-      <h3>Delays and faults</h3>
-      <p>Test timeouts and retries: a fixed or uniform delay, or a fault: <code>CONNECTION_RESET_BY_PEER</code>, <code>EMPTY_RESPONSE</code>, <code>MALFORMED_RESPONSE_CHUNK</code>, <code>RANDOM_DATA_THEN_CLOSE</code>. A fault is journaled with status 0.</p>
-      <div class="code"><pre tabindex="0">"response": {
-  "status": 200,
-  "delayDistribution": {"type": "uniform",
-    "lower": 200, "upper": 900}
-}</pre></div>
+      <h3>Realistic latency</h3>
+      <p>A fixed, uniform or lognormal delay per stub. Lognormal gives the long tail real APIs have: most answers near the median, a few much slower. <code>-latency off</code> keeps unit tests fast, <code>real</code> uses the stub values, <code>x3</code> slows everything down; it can also be switched at runtime.</p>
+      <div class="code"><pre tabindex="0">"delayDistribution": {"type": "lognormal",
+  "median": 100, "sigma": 0.4}
+mockapot -dir mocks -latency x3</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Chaos at a rate</h3>
+      <p>Retries, backoff and circuit breakers only get tested when failures happen. A stub lists failures with a rate: a 429 with <code>Retry-After</code>, a 503, a connection reset or fault, a hang until the client gives up. Off unless started with <code>-chaos</code>; <code>-chaos-seed</code> repeats the same sequence. Chaos answers are marked in the journal and dashboard.</p>
+      <div class="code"><pre tabindex="0">"chaos": [
+  {"rate": 0.02, "status": 429,
+   "headers": {"Retry-After": "2"}},
+  {"rate": 0.005, "fault": "CONNECTION_RESET_BY_PEER"},
+  {"rate": 0.001, "hang": true}]</pre></div>
+    </article>
+
+    <article class="card">
+      <h3>Faults</h3>
+      <p>Always-on network faults for timeout and retry tests: <code>CONNECTION_RESET_BY_PEER</code>, <code>EMPTY_RESPONSE</code>, <code>MALFORMED_RESPONSE_CHUNK</code>, <code>RANDOM_DATA_THEN_CLOSE</code>. A fault is journaled with status 0.</p>
+      <div class="code"><pre tabindex="0">"response": {"fault": "EMPTY_RESPONSE"}</pre></div>
     </article>
 
     <article class="card">
@@ -188,6 +211,22 @@ curl -x http://localhost:8080 --cacert mocks/ca/ca.pem https://api.stripe.com/v1
     "jsonBody": {"type": "charge.succeeded"},
     "delay": {"type": "fixed", "milliseconds": 500}
 }}]</pre></div>
+    </article>
+
+  </div>
+
+  <h3 class="group" style="margin-top:3rem">Deploy it for test environments and load tests</h3>
+  <div class="grid">
+
+    <article class="card wide">
+      <h3>Serve mode, Docker and Kubernetes</h3>
+      <p><code>-serve</code> answers from stubs, specs and presets only: no LLM, no recording, admin writes need <code>-admin-token</code>. It has <code>/__health</code> and <code>/__ready</code> probes, Prometheus metrics on <code>/__metrics</code>, journal sampling for long runs, and drains in-flight requests on SIGTERM. The image is published on GHCR; the repo has a Kubernetes example with stubs in a ConfigMap.</p>
+      <div class="code"><pre tabindex="0">docker run -p 8080:8080 -v $PWD/mocks:/mocks:ro ghcr.io/tggo/mockapot</pre></div>
+    </article>
+
+    <article class="card wide">
+      <h3>Fast enough to load-test against</h3>
+      <p>About 48&nbsp;000 requests per second on one CPU core with p99 under 3&nbsp;ms, and memory that stays flat (20–36&nbsp;MB) through 10- and 30-minute soak runs. Compiled patterns are cached, so a thousand regex stubs still match in tens of microseconds. Scripts and numbers are in <a href="https://github.com/tggo/mockapot/blob/main/docs/performance.md">docs/performance.md</a>.</p>
     </article>
 
   </div>
@@ -293,6 +332,9 @@ curl localhost:8080/v1/users/42</pre><button class="cp" type="button">Copy</butt
   <div class="links">
     <a href="https://github.com/tggo/mockapot/blob/main/README.md"><span class="t">README</span><span class="d">Sources, flags, supported WireMock subset, admin API table.</span></a>
     <a href="https://github.com/tggo/mockapot/blob/main/docs/proxy-mode.md"><span class="t">Proxy mode</span><span class="d">Trusting the CA in curl, Go, Node, Python, Java and Docker.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/vendor-presets.md"><span class="t">Vendor presets</span><span class="d">Endpoints, doc links, latency estimates and chaos profiles per vendor.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/deploy.md"><span class="t">Deploy</span><span class="d"><code>-serve</code>, probes, metrics, Docker and Kubernetes.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/performance.md"><span class="t">Performance</span><span class="d">Load and soak scripts, measured RPS and latency.</span></a>
     <a href="https://github.com/tggo/mockapot/blob/main/docs/github-preset.md"><span class="t">GitHub preset</span><span class="d">Research notes and measurements behind <code>-preset github</code>.</span></a>
     <a href="https://github.com/tggo/mockapot/blob/main/internal/server/llms.md"><span class="t">Agent guide</span><span class="d">The source of <code>/llm.md</code>: chain, admin API, recipes, rules for agents.</span></a>
   </div>

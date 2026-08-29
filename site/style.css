@@ -160,6 +160,9 @@ kbd { font-size: .8em; border: 1px solid var(--line-strong); background: var(--w
 .links { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 720px) { .links { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 1000px) { .links { grid-template-columns: repeat(4, 1fr); } }
+/* seven links: the last one fills the row so no empty cell shows the hairline colour */
+@media (min-width: 720px) { .links a:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+@media (min-width: 1000px) { .links a:last-child:nth-child(odd) { grid-column: span 2; } }
 .links a { background: var(--panel); padding: 1.1rem 1.2rem; text-decoration: none; color: var(--ink); display: block; min-height: 44px; }
 .links a:hover { background: var(--well); }
 .links a:hover .t { color: var(--acc-text); text-decoration: underline; }
