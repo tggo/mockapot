@@ -113,6 +113,13 @@ func TestPresetGithubShapes(t *testing.T) {
 		if got := get("GET", api+"/repos/acme/svc/pulls/1", "", 200)["head"].(map[string]any)["ref"]; got != "feature/new-service" {
 			t.Errorf("%q stored head: %v", api, got)
 		}
+		// octokit sends head as "owner:branch": ref is the branch, label adds the owner once.
+		pr2 := get("POST", api+"/repos/acme/svc/pulls", `{"title":"t2","head":"acme:add-codeowners","base":"acme:main"}`, 201)
+		h2, _ := pr2["head"].(map[string]any)
+		b2, _ := pr2["base"].(map[string]any)
+		if h2["ref"] != "add-codeowners" || h2["label"] != "acme:add-codeowners" || b2["ref"] != "main" {
+			t.Errorf("%q owner:branch head: %v %v", api, pr2["head"], pr2["base"])
+		}
 		ref := get("PATCH", api+"/repos/acme/svc/git/refs/heads/feature/new-service", `{"sha":"abc"}`, 200)
 		if ref["ref"] != "refs/heads/feature/new-service" {
 			t.Errorf("%q ref with slash: %v", api, ref["ref"])

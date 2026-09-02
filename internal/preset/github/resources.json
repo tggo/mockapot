@@ -45,6 +45,10 @@
         "head": "$.head",
         "base": "$.base"
       },
+      "afterSeparator": {
+        "head": ":",
+        "base": ":"
+      },
       "defaults": {
         "id": "{{seq}}",
         "number": "{{seq}}",
@@ -116,6 +120,10 @@
       "fromBody": {
         "head": "$.head",
         "base": "$.base"
+      },
+      "afterSeparator": {
+        "head": ":",
+        "base": ":"
       },
       "defaults": {
         "id": "{{seq}}",

@@ -44,10 +44,14 @@ import (
 )
 
 type Rule struct {
-	Name           string            `json:"name"`
-	Collection     string            `json:"collection"`               // POST creates, GET lists
-	Item           string            `json:"item"`                     // GET, PATCH, PUT, DELETE
-	FromBody       map[string]string `json:"fromBody,omitempty"`       // var -> JSONPath in the create body
+	Name       string            `json:"name"`
+	Collection string            `json:"collection"`         // POST creates, GET lists
+	Item       string            `json:"item"`               // GET, PATCH, PUT, DELETE
+	FromBody   map[string]string `json:"fromBody,omitempty"` // var -> JSONPath in the create body
+	// AfterSeparator keeps the part of a fromBody value after the first
+	// separator, when there is one: GitHub's PR head "octocat:feature" →
+	// "feature" with {"head": ":"}.
+	AfterSeparator map[string]string `json:"afterSeparator,omitempty"`
 	ConflictStatus int               `json:"conflictStatus,omitempty"` // when the item exists; default 409
 	Defaults       json.RawMessage   `json:"defaults,omitempty"`       // object merged under the body
 
@@ -134,6 +138,11 @@ func (r *Rule) compile() error {
 			return fmt.Errorf("resource %s fromBody %s: %w", r.Name, v, err)
 		}
 		known[v] = true
+	}
+	for v := range r.AfterSeparator {
+		if _, ok := r.FromBody[v]; !ok {
+			return fmt.Errorf("resource %s: afterSeparator %s is not a fromBody var", r.Name, v)
+		}
 	}
 	for _, v := range r.item.vars {
 		if !known[v] {
@@ -253,6 +262,11 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 			return Result{Status: 422, Rule: rule.Name, Body: errBody("missing " + p + " in body"), Note: "no " + v}
 		}
 		vars[v] = jsonpath.String(vals[0])
+		if sep := rule.AfterSeparator[v]; sep != "" {
+			if _, after, ok := strings.Cut(vars[v], sep); ok && after != "" {
+				vars[v] = after
+			}
+		}
 	}
 	coll := rule.coll.fill(vars)
 	n := s.seqs[coll] + 1
