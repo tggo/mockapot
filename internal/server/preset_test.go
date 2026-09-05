@@ -101,6 +101,11 @@ func TestPresetGithubShapes(t *testing.T) {
 		if repo["private"] != true || repo["visibility"] != "private" {
 			t.Errorf("%q private/visibility: %v %v", api, repo["private"], repo["visibility"])
 		}
+		// A second create answers like GitHub: 422 with errors[].
+		dup := get("POST", api+"/orgs/acme/repos", `{"name":"svc"}`, 422)
+		if errs, _ := dup["errors"].([]any); dup["message"] != "Repository creation failed." || len(errs) != 1 || errs[0].(map[string]any)["field"] != "name" {
+			t.Errorf("%q duplicate repo body: %v", api, dup)
+		}
 		pr := get("POST", api+"/repos/acme/svc/pulls", `{"title":"t","head":"feature/new-service","base":"main"}`, 201)
 		head, _ := pr["head"].(map[string]any)
 		base, _ := pr["base"].(map[string]any)

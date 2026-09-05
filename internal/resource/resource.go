@@ -53,6 +53,7 @@ type Rule struct {
 	// "feature" with {"head": ":"}.
 	AfterSeparator map[string]string `json:"afterSeparator,omitempty"`
 	ConflictStatus int               `json:"conflictStatus,omitempty"` // when the item exists; default 409
+	ConflictBody   json.RawMessage   `json:"conflictBody,omitempty"`   // its JSON body; default {"message": "already exists: <item>"}
 	Defaults       json.RawMessage   `json:"defaults,omitempty"`       // object merged under the body
 
 	coll, item *pattern
@@ -138,6 +139,9 @@ func (r *Rule) compile() error {
 			return fmt.Errorf("resource %s fromBody %s: %w", r.Name, v, err)
 		}
 		known[v] = true
+	}
+	if len(r.ConflictBody) > 0 && !json.Valid(r.ConflictBody) {
+		return fmt.Errorf("resource %s: conflictBody is not valid JSON", r.Name)
 	}
 	for v := range r.AfterSeparator {
 		if _, ok := r.FromBody[v]; !ok {
@@ -280,7 +284,11 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 		if st == 0 {
 			st = http.StatusConflict
 		}
-		return Result{Status: st, Rule: rule.Name, Body: errBody("already exists: " + key), Note: "exists " + key}
+		var body any = errBody("already exists: " + key)
+		if len(rule.ConflictBody) > 0 {
+			body = json.RawMessage(rule.ConflictBody)
+		}
+		return Result{Status: st, Rule: rule.Name, Body: body, Note: "exists " + key}
 	}
 	s.seqs[coll] = n
 	obj := s.defaults(rule, vars, n)

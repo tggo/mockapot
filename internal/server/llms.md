@@ -166,7 +166,7 @@ For APIs where a create must be visible to a later read (create repo, then get r
 - Variables come from the collection path (`{owner}`) and from the create body (`fromBody`, JSONPath). Every `{var}` of `item` must come from one of them.
 - The stored item is `defaults` overlaid with the request body. In `defaults`, `{{var}}`, `{{seq}}` (a number when it is the whole value; counts creates), `{{uuid}}` and `{{now}}` are filled in.
 - `"afterSeparator": {"head": ":"}` keeps the part of a `fromBody` value after the separator when it has one (GitHub sends a PR head as `owner:branch`).
-- Create answers 201 with the item; a second create of the same item answers `conflictStatus` (default 409); a body without a `fromBody` field answers 422. PUT on a missing item creates it.
+- Create answers 201 with the item; a second create of the same item answers `conflictStatus` (default 409) with `conflictBody` (default `{"message": "already exists: <item>"}`); a body without a `fromBody` field answers 422. PUT on a missing item creates it.
 - `persist: true` keeps items in `<dir>/resources.state.json` across restarts. Reset with `DELETE $B/__admin/resources`. Stubs still win over rules.
 
 ## Recipes

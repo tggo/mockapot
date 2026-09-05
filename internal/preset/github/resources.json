@@ -8,6 +8,19 @@
         "name": "$.name"
       },
       "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
       "defaults": {
         "id": "{{seq}}",
         "node_id": "R_mock{{seq}}",
@@ -84,6 +97,19 @@
         "name": "$.name"
       },
       "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
       "defaults": {
         "id": "{{seq}}",
         "node_id": "R_mock{{seq}}",
