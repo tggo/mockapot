@@ -73,6 +73,10 @@ type File struct {
 
 // Store holds the rules and the items (rule name -> item path -> object).
 type Store struct {
+	// PublicHost, when set, is what {{host}} gives instead of the Host the
+	// client called (localhost:8080 and 127.0.0.1:8080 would differ).
+	PublicHost string
+
 	mu    sync.Mutex
 	dir   string
 	file  File
@@ -230,15 +234,22 @@ func (s *Store) Handle(r *http.Request, body []byte) (Result, bool) {
 	return res, ok
 }
 
+func (s *Store) host(r *http.Request) string {
+	if s.PublicHost != "" {
+		return s.PublicHost
+	}
+	return r.Host
+}
+
 func (s *Store) handle(r *http.Request, body []byte) (res Result, ok bool) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	for _, rule := range s.file.Resources {
 		if vars, hit := rule.item.match(path); hit {
-			vars["host"] = r.Host
+			vars["host"] = s.host(r)
 			return s.onItem(rule, r.Method, path, vars, body), true
 		}
 		if vars, hit := rule.coll.match(path); hit {
-			vars["host"] = r.Host
+			vars["host"] = s.host(r)
 			switch r.Method {
 			case http.MethodPost:
 				return s.create(rule, vars, body), true

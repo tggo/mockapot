@@ -149,7 +149,7 @@ Vendor presets (`amplitude`, `appsflyer`, `esputnik`, `google-analytics-admin`, 
 
 ## Stateful resources
 
-For APIs where a create must be visible to a later read (create repo, then get repo). A body field that is a plain value never replaces a default that is an object: take it into a variable with `fromBody` and shape it in `defaults` (`"head": {"ref": "{{head}}", "sha": "{{sha}}"}`). Placeholders in defaults: `{{var}}`, `{{seq}}`, `{{uuid}}`, `{{sha}}` (40 hex), `{{now}}`, `{{host}}`. `<dir>/resources.json`:
+For APIs where a create must be visible to a later read (create repo, then get repo). A body field that is a plain value never replaces a default that is an object: take it into a variable with `fromBody` and shape it in `defaults` (`"head": {"ref": "{{head}}", "sha": "{{sha}}"}`). Placeholders in defaults: `{{var}}`, `{{seq}}`, `{{uuid}}`, `{{sha}}` (40 hex), `{{now}}`, `{{host}}`. `{{host}}` is the Host header of the request, so links follow the address the client used (`localhost:8080` and `127.0.0.1:8080` give different `clone_url`s); start with `-public-host mock.local:8080` to make it fixed. `<dir>/resources.json`:
 
 ```json
 {"persist": false,

@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/tggo/mockapot/internal/journal"
@@ -138,4 +140,34 @@ func TestPresetGithubShapes(t *testing.T) {
 	// graphql on both paths
 	get("POST", "/api/graphql", `{"query":"query { viewer { login } }"}`, 200)
 	get("POST", "/graphql", `{"query":"query { viewer { login } }"}`, 200)
+}
+
+// {{host}} follows the Host header unless -public-host fixes it.
+func TestResourceHostAndPublicHost(t *testing.T) {
+	dir := t.TempDir()
+	_, err := preset.Apply("github", dir, false)
+	must(t, err)
+	stubs, err := stub.Open(dir)
+	must(t, err)
+	res, err := resource.Open(dir)
+	must(t, err)
+	s := &Server{Stubs: stubs, Res: res}
+	s.Init(false, "")
+	create := func(name, host string) string {
+		req := httptest.NewRequest("POST", "/api/v3/orgs/acme/repos", strings.NewReader(`{"name":"`+name+`"}`))
+		req.Host = host
+		rr := httptest.NewRecorder()
+		s.ServeHTTP(rr, req)
+		var m map[string]any
+		json.Unmarshal(rr.Body.Bytes(), &m)
+		u, _ := m["clone_url"].(string)
+		return u
+	}
+	if a, b := create("a", "localhost:8180"), create("b", "127.0.0.1:8180"); !strings.Contains(a, "localhost:8180") || !strings.Contains(b, "127.0.0.1:8180") {
+		t.Fatalf("Host header: %q %q", a, b)
+	}
+	res.PublicHost = "mock.local:8180"
+	if c := create("c", "127.0.0.1:8180"); !strings.Contains(c, "mock.local:8180") {
+		t.Fatalf("public host: %q", c)
+	}
 }
