@@ -204,6 +204,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out *outcome) {
+	// With -git-store, GitHub's git-data and contents calls work on the real
+	// bare repo; they come before stubs so the preset's static answers do
+	// not hide the repo.
+	if s.Git != nil {
+		if res, ok := s.Git.REST(r, body); ok {
+			out.source, out.detail = "git", res.Note
+			writeJSON(w, res.Status, res.Body)
+			return
+		}
+	}
 	if m := s.Stubs.Find(r, body); m != nil && m.Response.Prompt != "" {
 		s.fromPrompt(w, r, body, m, out)
 		return

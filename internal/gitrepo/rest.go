@@ -1,0 +1,456 @@
+package gitrepo
+
+// GitHub REST over the bare repos of store mode, so a client that builds a
+// commit through the API (octokit's createPullRequest, Backstage's
+// publish:github:pull-request) leaves a real branch in the repo, and a read
+// of contents returns what was pushed.
+//
+//	POST  .../git/blobs               {content, encoding}            → hash-object
+//	POST  .../git/trees               {base_tree, tree: [...]}       → read-tree + update-index + write-tree
+//	POST  .../git/commits             {message, tree, parents}       → commit-tree
+//	POST  .../git/refs                {ref, sha}                     → update-ref (422 if it exists)
+//	PATCH .../git/refs/heads/<b>      {sha, force}                   → update-ref (422 if not fast-forward)
+//	GET   .../git/ref/<r>, .../git/refs/<r>
+//	GET   .../git/commits/<sha>
+//	GET   .../commits?sha=<ref>       newest first, per_page (default 30)
+//	GET   .../contents/<path>?ref=    file (base64) or directory listing
+//
+// "..." is /repos/{owner}/{repo}, with or without the GHES /api/v3 prefix.
+// Each call runs git commands on <root>/<owner>/<repo>.git; a write to a repo
+// that does not exist yet creates it, as the first push does.
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var restRoute = regexp.MustCompile(`^(/api/v3)?/repos/([^/]+)/([^/]+)/(git/blobs|git/trees|git/commits|git/refs|git/ref|commits|contents)(/.*)?$`)
+
+// RESTResult is one answer: status and a JSON-able body.
+type RESTResult struct {
+	Status int
+	Body   any
+	Note   string // for the journal
+}
+
+// REST answers a GitHub git-data or contents call from the bare repo.
+// ok=false when store mode is off or the path is not one of these calls.
+func (h *Handler) REST(r *http.Request, body []byte) (res RESTResult, ok bool) {
+	if h.Root == "" {
+		return RESTResult{}, false
+	}
+	m := restRoute.FindStringSubmatch(r.URL.Path)
+	if m == nil || strings.Contains(r.URL.Path, "..") {
+		return RESTResult{}, false
+	}
+	owner, name, kind, rest := m[2], m[3], m[4], strings.TrimPrefix(m[5], "/")
+	name = strings.TrimSuffix(name, ".git")
+	g := &gitCall{
+		dir:  filepath.Join(h.Root, owner, name+".git"),
+		base: "http://" + r.Host + m[1] + "/repos/" + owner + "/" + name,
+	}
+	write := r.Method == http.MethodPost || r.Method == http.MethodPatch
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, err := os.Stat(g.dir); os.IsNotExist(err) {
+		if !write {
+			return notFound("no repo " + owner + "/" + name), true
+		}
+		// Same as the first push in store(): a bare repo on branch main.
+		if out, err := exec.Command("git", "init", "--bare", "-q", "-b", "main", g.dir).CombinedOutput(); err != nil {
+			return fail(fmt.Errorf("git init: %s", out)), true
+		}
+		g.git(nil, "config", "http.receivepack", "true")
+	}
+	var in map[string]any
+	if write && json.Unmarshal(body, &in) != nil {
+		return unprocessable("Problems parsing JSON"), true
+	}
+	switch {
+	case r.Method == http.MethodPost && kind == "git/blobs" && rest == "":
+		return g.blob(in), true
+	case r.Method == http.MethodPost && kind == "git/trees" && rest == "":
+		return g.tree(in), true
+	case r.Method == http.MethodPost && kind == "git/commits" && rest == "":
+		return g.commit(in), true
+	case r.Method == http.MethodPost && kind == "git/refs" && rest == "":
+		return g.createRef(in), true
+	case r.Method == http.MethodPatch && kind == "git/refs" && rest != "":
+		return g.updateRef("refs/"+rest, in), true
+	case r.Method == http.MethodGet && (kind == "git/ref" || kind == "git/refs") && rest != "":
+		return g.getRef("refs/" + rest), true
+	case r.Method == http.MethodGet && kind == "git/commits" && rest != "":
+		return g.getCommit(rest), true
+	case r.Method == http.MethodGet && kind == "commits" && rest == "":
+		return g.listCommits(r.URL.Query().Get("sha"), r.URL.Query().Get("per_page")), true
+	case r.Method == http.MethodGet && kind == "contents":
+		return g.contents(rest, r.URL.Query().Get("ref")), true
+	}
+	return RESTResult{}, false // e.g. GET commits/{sha}: left to stubs
+}
+
+type gitCall struct {
+	dir  string // the bare repo
+	base string // http://host[/api/v3]/repos/owner/name, for url fields
+	env  []string
+}
+
+// git runs one git command against the repo and returns trimmed stdout.
+func (g *gitCall) git(stdin []byte, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Env = append(append(os.Environ(), "GIT_DIR="+g.dir), g.env...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(errb.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// object returns the sha of rev when it names an object of the given type.
+func (g *gitCall) object(rev, typ string) (string, bool) {
+	sha, err := g.git(nil, "rev-parse", "--verify", "--quiet", rev+"^{"+typ+"}")
+	return sha, err == nil && sha != ""
+}
+
+func (g *gitCall) blob(in map[string]any) RESTResult {
+	content, ok := in["content"].(string)
+	if !ok {
+		return unprocessable("content is required")
+	}
+	data := []byte(content)
+	if in["encoding"] == "base64" {
+		var err error
+		if data, err = base64.StdEncoding.DecodeString(content); err != nil {
+			return unprocessable("content is not valid base64")
+		}
+	}
+	sha, err := g.git(data, "hash-object", "-w", "--stdin")
+	if err != nil {
+		return fail(err)
+	}
+	return RESTResult{Status: 201, Note: "blob " + short(sha), Body: map[string]any{"sha": sha, "url": g.base + "/git/blobs/" + sha}}
+}
+
+// tree builds the new tree in a throwaway index: start from base_tree, then
+// add, replace or (sha null) delete each path. Nested paths work as on GitHub.
+func (g *gitCall) tree(in map[string]any) RESTResult {
+	entries, ok := in["tree"].([]any)
+	if !ok {
+		return unprocessable("tree is required")
+	}
+	idx, err := os.CreateTemp("", "mockapot-index-*")
+	if err != nil {
+		return fail(err)
+	}
+	idx.Close()
+	os.Remove(idx.Name()) // git wants to create the index itself
+	defer os.Remove(idx.Name())
+	g.env = []string{"GIT_INDEX_FILE=" + idx.Name()}
+	defer func() { g.env = nil }()
+
+	if bt, _ := in["base_tree"].(string); bt != "" {
+		if _, ok := g.object(bt, "tree"); !ok {
+			return unprocessable("base_tree " + bt + " is not a tree in this repo")
+		}
+		if _, err := g.git(nil, "read-tree", bt); err != nil {
+			return fail(err)
+		}
+	}
+	for _, e := range entries {
+		ent, _ := e.(map[string]any)
+		p, _ := ent["path"].(string)
+		mode, _ := ent["mode"].(string)
+		if p == "" {
+			return unprocessable("tree entry without path")
+		}
+		if mode == "" {
+			mode = "100644"
+		}
+		sha, hasSha := ent["sha"]
+		switch {
+		case hasSha && sha == nil: // GitHub: sha null deletes the path
+			if _, err := g.git(nil, "update-index", "--force-remove", p); err != nil {
+				return fail(err)
+			}
+			continue
+		case ent["content"] != nil:
+			c, _ := ent["content"].(string)
+			s, err := g.git([]byte(c), "hash-object", "-w", "--stdin")
+			if err != nil {
+				return fail(err)
+			}
+			sha = s
+		}
+		s, _ := sha.(string)
+		if _, ok := g.object(s, "object"); !ok {
+			return unprocessable("tree entry " + p + ": sha " + s + " is not in this repo")
+		}
+		if _, err := g.git(nil, "update-index", "--add", "--cacheinfo", mode+","+s+","+p); err != nil {
+			return fail(err)
+		}
+	}
+	sha, err := g.git(nil, "write-tree")
+	if err != nil {
+		return fail(err)
+	}
+	g.env = nil
+	return RESTResult{Status: 201, Note: "tree " + short(sha), Body: g.treeBody(sha)}
+}
+
+func (g *gitCall) treeBody(sha string) map[string]any {
+	out, _ := g.git(nil, "ls-tree", sha)
+	list := []map[string]any{}
+	for _, line := range strings.Split(out, "\n") {
+		meta, p, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(meta) // mode type sha
+		list = append(list, map[string]any{"path": p, "mode": f[0], "type": f[1], "sha": f[2], "url": g.base + "/git/" + f[1] + "s/" + f[2]})
+	}
+	return map[string]any{"sha": sha, "url": g.base + "/git/trees/" + sha, "tree": list, "truncated": false}
+}
+
+func (g *gitCall) commit(in map[string]any) RESTResult {
+	msg, _ := in["message"].(string)
+	tree, _ := in["tree"].(string)
+	if msg == "" || tree == "" {
+		return unprocessable("message and tree are required")
+	}
+	if _, ok := g.object(tree, "tree"); !ok {
+		return unprocessable("tree " + tree + " is not in this repo")
+	}
+	args := []string{"commit-tree", tree, "-m", msg}
+	parents, _ := in["parents"].([]any)
+	for _, p := range parents {
+		ps, _ := p.(string)
+		if _, ok := g.object(ps, "commit"); !ok {
+			return unprocessable("parent " + ps + " is not a commit in this repo")
+		}
+		args = append(args, "-p", ps)
+	}
+	g.env = append(person("AUTHOR", in["author"]), person("COMMITTER", in["committer"])...)
+	defer func() { g.env = nil }()
+	sha, err := g.git(nil, args...)
+	if err != nil {
+		return fail(err)
+	}
+	g.env = nil
+	return RESTResult{Status: 201, Note: "commit " + short(sha), Body: g.commitBody(sha)}
+}
+
+// person turns an author/committer object into git's env; defaults otherwise.
+func person(role string, v any) []string {
+	p, _ := v.(map[string]any)
+	name, _ := p["name"].(string)
+	email, _ := p["email"].(string)
+	date, _ := p["date"].(string)
+	if name == "" {
+		name = "mockapot"
+	}
+	if email == "" {
+		email = "mockapot@localhost"
+	}
+	env := []string{"GIT_" + role + "_NAME=" + name, "GIT_" + role + "_EMAIL=" + email}
+	if date != "" {
+		env = append(env, "GIT_"+role+"_DATE="+date)
+	}
+	return env
+}
+
+func (g *gitCall) commitBody(sha string) map[string]any {
+	out, _ := g.git(nil, "show", "-s", "--format=%T%n%P%n%an%n%ae%n%aI%n%cn%n%ce%n%cI%n%B", sha)
+	f := strings.SplitN(out, "\n", 9)
+	for len(f) < 9 {
+		f = append(f, "")
+	}
+	parents := []map[string]any{}
+	for _, p := range strings.Fields(f[1]) {
+		parents = append(parents, map[string]any{"sha": p, "url": g.base + "/git/commits/" + p})
+	}
+	return map[string]any{
+		"sha":       sha,
+		"url":       g.base + "/git/commits/" + sha,
+		"tree":      map[string]any{"sha": f[0], "url": g.base + "/git/trees/" + f[0]},
+		"parents":   parents,
+		"author":    map[string]any{"name": f[2], "email": f[3], "date": f[4]},
+		"committer": map[string]any{"name": f[5], "email": f[6], "date": f[7]},
+		"message":   strings.TrimSpace(f[8]),
+	}
+}
+
+func (g *gitCall) refBody(ref, sha string) map[string]any {
+	return map[string]any{
+		"ref":    ref,
+		"url":    g.base + "/git/" + ref,
+		"object": map[string]any{"type": "commit", "sha": sha, "url": g.base + "/git/commits/" + sha},
+	}
+}
+
+func (g *gitCall) createRef(in map[string]any) RESTResult {
+	ref, _ := in["ref"].(string)
+	sha, _ := in["sha"].(string)
+	if !strings.HasPrefix(ref, "refs/") || strings.Count(ref, "/") < 2 {
+		return unprocessable("ref must be refs/heads/<name> or refs/tags/<name>")
+	}
+	if _, ok := g.object(sha, "commit"); !ok {
+		return unprocessable("Object does not exist")
+	}
+	if _, ok := g.object(ref, "object"); ok {
+		return unprocessable("Reference already exists")
+	}
+	if _, err := g.git(nil, "update-ref", ref, sha); err != nil {
+		return fail(err)
+	}
+	return RESTResult{Status: 201, Note: "ref " + ref + " → " + short(sha), Body: g.refBody(ref, sha)}
+}
+
+func (g *gitCall) updateRef(ref string, in map[string]any) RESTResult {
+	sha, _ := in["sha"].(string)
+	force, _ := in["force"].(bool)
+	old, ok := g.object(ref, "commit")
+	if !ok {
+		return unprocessable("Reference does not exist")
+	}
+	if _, ok := g.object(sha, "commit"); !ok {
+		return unprocessable("Object does not exist")
+	}
+	if !force {
+		if _, err := g.git(nil, "merge-base", "--is-ancestor", old, sha); err != nil {
+			return unprocessable("Update is not a fast forward")
+		}
+	}
+	if _, err := g.git(nil, "update-ref", ref, sha); err != nil {
+		return fail(err)
+	}
+	return RESTResult{Status: 200, Note: "ref " + ref + " → " + short(sha), Body: g.refBody(ref, sha)}
+}
+
+func (g *gitCall) getRef(ref string) RESTResult {
+	sha, ok := g.object(ref, "commit")
+	if !ok {
+		return notFound("no ref " + ref)
+	}
+	return RESTResult{Status: 200, Note: "ref " + ref, Body: g.refBody(ref, sha)}
+}
+
+func (g *gitCall) getCommit(sha string) RESTResult {
+	if _, ok := g.object(sha, "commit"); !ok {
+		return notFound("no commit " + sha)
+	}
+	return RESTResult{Status: 200, Note: "commit " + short(sha), Body: g.commitBody(sha)}
+}
+
+// listCommits answers GET /commits?sha=<branch or sha>, newest first, in the
+// shape of the REST commits list (sha, commit{message, tree, author}).
+func (g *gitCall) listCommits(rev, perPage string) RESTResult {
+	if rev == "" {
+		rev = "HEAD"
+	}
+	tip, ok := g.object(rev, "commit")
+	if !ok {
+		return notFound("no commit " + rev)
+	}
+	n, err := strconv.Atoi(perPage)
+	if err != nil || n <= 0 || n > 100 {
+		n = 30
+	}
+	out, err := g.git(nil, "rev-list", "--max-count="+strconv.Itoa(n), tip)
+	if err != nil {
+		return fail(err)
+	}
+	list := []map[string]any{}
+	for _, sha := range strings.Fields(out) {
+		c := g.commitBody(sha)
+		list = append(list, map[string]any{
+			"sha":     sha,
+			"url":     g.base + "/commits/" + sha,
+			"commit":  map[string]any{"message": c["message"], "tree": c["tree"], "author": c["author"], "committer": c["committer"]},
+			"parents": c["parents"],
+		})
+	}
+	return RESTResult{Status: 200, Note: fmt.Sprintf("%d commits from %s", len(list), rev), Body: list}
+}
+
+// contents answers a file (base64) or a directory listing at ref.
+func (g *gitCall) contents(p, ref string) RESTResult {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	p = strings.Trim(p, "/")
+	if _, ok := g.object(ref, "commit"); !ok {
+		return notFound("no ref " + ref)
+	}
+	spec := ref + ":" + p
+	typ, err := g.git(nil, "cat-file", "-t", spec)
+	if err != nil {
+		return notFound("no " + p + " at " + ref)
+	}
+	sha, _ := g.git(nil, "rev-parse", spec)
+	if typ == "tree" {
+		out, _ := g.git(nil, "ls-tree", "-l", spec)
+		list := []map[string]any{}
+		for _, line := range strings.Split(out, "\n") {
+			meta, name, ok := strings.Cut(line, "\t")
+			if !ok {
+				continue
+			}
+			f := strings.Fields(meta) // mode type sha size
+			t, size := "file", 0
+			if f[1] == "tree" {
+				t = "dir"
+			} else {
+				size, _ = strconv.Atoi(f[3])
+			}
+			list = append(list, g.entry(t, path.Join(p, name), f[2], size, ref))
+		}
+		return RESTResult{Status: 200, Note: "dir " + p + " at " + ref, Body: list}
+	}
+	cmd := exec.Command("git", "cat-file", "blob", sha)
+	cmd.Env = append(os.Environ(), "GIT_DIR="+g.dir)
+	data, err := cmd.Output()
+	if err != nil {
+		return fail(err)
+	}
+	e := g.entry("file", p, sha, len(data), ref)
+	e["encoding"] = "base64"
+	e["content"] = base64.StdEncoding.EncodeToString(data)
+	return RESTResult{Status: 200, Note: "file " + p + " at " + ref, Body: e}
+}
+
+func (g *gitCall) entry(typ, p, sha string, size int, ref string) map[string]any {
+	q := ""
+	if ref != "HEAD" {
+		q = "?ref=" + ref
+	}
+	return map[string]any{
+		"type": typ, "name": path.Base(p), "path": p, "sha": sha, "size": size,
+		"url": g.base + "/contents/" + p + q, "git_url": g.base + "/git/" + map[string]string{"file": "blobs", "dir": "trees"}[typ] + "/" + sha,
+	}
+}
+
+func notFound(note string) RESTResult {
+	return RESTResult{Status: 404, Note: note, Body: map[string]any{"message": "Not Found", "documentation_url": "https://docs.github.com/rest"}}
+}
+
+func unprocessable(msg string) RESTResult {
+	return RESTResult{Status: 422, Note: msg, Body: map[string]any{"message": msg, "documentation_url": "https://docs.github.com/rest/git"}}
+}
+
+func fail(err error) RESTResult {
+	return RESTResult{Status: 500, Note: err.Error(), Body: map[string]any{"message": "mockapot: " + err.Error()}}
+}
