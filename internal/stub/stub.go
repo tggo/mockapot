@@ -492,7 +492,6 @@ func Match(q Request, r *http.Request, body []byte) bool {
 	return matches(q, r, r.URL.RequestURI(), body)
 }
 
-// Add validates raw as one WireMock mapping and saves it under mappings/.
 // validate runs the checks a mapping must pass both when it is added over
 // the API and when it is read from disk.
 func (m *Mapping) validate() error {
@@ -513,6 +512,7 @@ func (m *Mapping) validate() error {
 	return nil
 }
 
+// Add validates raw as one WireMock mapping and saves it under mappings/.
 func (s *Store) Add(prefix string, raw []byte) (string, error) {
 	var m Mapping
 	if err := json.Unmarshal(raw, &m); err != nil {

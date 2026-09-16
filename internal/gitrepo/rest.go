@@ -32,6 +32,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var restRoute = regexp.MustCompile(`^(/api/v3)?/repos/([^/]+)/([^/]+)/(git/blobs|git/trees|git/commits|git/refs|git/ref|commits|contents)(/.*)?$`)
@@ -55,11 +56,18 @@ func (h *Handler) REST(r *http.Request, body []byte) (res RESTResult, ok bool) {
 	}
 	owner, name, kind, rest := m[2], m[3], m[4], strings.TrimPrefix(m[5], "/")
 	name = strings.TrimSuffix(name, ".git")
+	if strings.HasPrefix(owner, ".") || strings.HasPrefix(name, ".") || name == "" {
+		return notFound("bad repo name " + owner + "/" + name), true
+	}
 	g := &gitCall{
 		dir:  filepath.Join(h.Root, owner, name+".git"),
 		base: "http://" + r.Host + m[1] + "/repos/" + owner + "/" + name,
 	}
-	write := r.Method == http.MethodPost || r.Method == http.MethodPatch
+	method := r.Method
+	if method == http.MethodHead { // HEAD is GET without a body (net/http drops it); clients probe files this way
+		method = http.MethodGet
+	}
+	write := method == http.MethodPost || method == http.MethodPatch
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if _, err := os.Stat(g.dir); os.IsNotExist(err) {
@@ -77,23 +85,23 @@ func (h *Handler) REST(r *http.Request, body []byte) (res RESTResult, ok bool) {
 		return unprocessable("Problems parsing JSON"), true
 	}
 	switch {
-	case r.Method == http.MethodPost && kind == "git/blobs" && rest == "":
+	case method == http.MethodPost && kind == "git/blobs" && rest == "":
 		return g.blob(in), true
-	case r.Method == http.MethodPost && kind == "git/trees" && rest == "":
+	case method == http.MethodPost && kind == "git/trees" && rest == "":
 		return g.tree(in), true
-	case r.Method == http.MethodPost && kind == "git/commits" && rest == "":
+	case method == http.MethodPost && kind == "git/commits" && rest == "":
 		return g.commit(in), true
-	case r.Method == http.MethodPost && kind == "git/refs" && rest == "":
+	case method == http.MethodPost && kind == "git/refs" && rest == "":
 		return g.createRef(in), true
-	case r.Method == http.MethodPatch && kind == "git/refs" && rest != "":
+	case method == http.MethodPatch && kind == "git/refs" && rest != "":
 		return g.updateRef("refs/"+rest, in), true
-	case r.Method == http.MethodGet && (kind == "git/ref" || kind == "git/refs") && rest != "":
+	case method == http.MethodGet && (kind == "git/ref" || kind == "git/refs") && rest != "":
 		return g.getRef("refs/" + rest), true
-	case r.Method == http.MethodGet && kind == "git/commits" && rest != "":
+	case method == http.MethodGet && kind == "git/commits" && rest != "":
 		return g.getCommit(rest), true
-	case r.Method == http.MethodGet && kind == "commits" && rest == "":
+	case method == http.MethodGet && kind == "commits" && rest == "":
 		return g.listCommits(r.URL.Query().Get("sha"), r.URL.Query().Get("per_page")), true
-	case r.Method == http.MethodGet && kind == "contents":
+	case method == http.MethodGet && kind == "contents":
 		return g.contents(rest, r.URL.Query().Get("ref")), true
 	}
 	return RESTResult{}, false // e.g. GET commits/{sha}: left to stubs
@@ -122,7 +130,10 @@ func (g *gitCall) git(stdin []byte, args ...string) (string, error) {
 
 // object returns the sha of rev when it names an object of the given type.
 func (g *gitCall) object(rev, typ string) (string, bool) {
-	sha, err := g.git(nil, "rev-parse", "--verify", "--quiet", rev+"^{"+typ+"}")
+	if rev == "" || strings.HasPrefix(rev, "-") { // never let a client value be an option
+		return "", false
+	}
+	sha, err := g.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{"+typ+"}")
 	return sha, err == nil && sha != ""
 }
 
@@ -163,6 +174,9 @@ func (g *gitCall) tree(in map[string]any) RESTResult {
 	defer func() { g.env = nil }()
 
 	if bt, _ := in["base_tree"].(string); bt != "" {
+		if !isSHA(bt) {
+			return unprocessable("base_tree must be 40 hex characters")
+		}
 		if _, ok := g.object(bt, "tree"); !ok {
 			return unprocessable("base_tree " + bt + " is not a tree in this repo")
 		}
@@ -170,22 +184,27 @@ func (g *gitCall) tree(in map[string]any) RESTResult {
 			return fail(err)
 		}
 	}
+	// Paths go to git on stdin (update-index --index-info), never as
+	// arguments, so a path cannot be read as an option.
+	var lines bytes.Buffer
 	for _, e := range entries {
 		ent, _ := e.(map[string]any)
 		p, _ := ent["path"].(string)
 		mode, _ := ent["mode"].(string)
-		if p == "" {
-			return unprocessable("tree entry without path")
+		if p == "" || strings.ContainsAny(p, "\x00\n") || strings.HasPrefix(p, "/") {
+			return unprocessable("tree entry with a bad path")
 		}
 		if mode == "" {
 			mode = "100644"
 		}
+		want, ok := entryType[mode]
+		if !ok {
+			return unprocessable("tree entry " + p + ": mode must be 100644, 100755, 120000 or 160000")
+		}
 		sha, hasSha := ent["sha"]
 		switch {
 		case hasSha && sha == nil: // GitHub: sha null deletes the path
-			if _, err := g.git(nil, "update-index", "--force-remove", p); err != nil {
-				return fail(err)
-			}
+			fmt.Fprintf(&lines, "0 %s\t%s\n", zero, p)
 			continue
 		case ent["content"] != nil:
 			c, _ := ent["content"].(string)
@@ -196,12 +215,18 @@ func (g *gitCall) tree(in map[string]any) RESTResult {
 			sha = s
 		}
 		s, _ := sha.(string)
-		if _, ok := g.object(s, "object"); !ok {
-			return unprocessable("tree entry " + p + ": sha " + s + " is not in this repo")
+		if !isSHA(s) {
+			return unprocessable("tree entry " + p + ": sha must be 40 hex characters")
 		}
-		if _, err := g.git(nil, "update-index", "--add", "--cacheinfo", mode+","+s+","+p); err != nil {
-			return fail(err)
+		if want != "commit" { // a submodule commit need not be in this repo
+			if _, ok := g.object(s, want); !ok {
+				return unprocessable("tree entry " + p + ": " + s + " is not a " + want + " in this repo")
+			}
 		}
+		fmt.Fprintf(&lines, "%s %s\t%s\n", mode, s, p)
+	}
+	if _, err := g.git(lines.Bytes(), "update-index", "--add", "--index-info"); err != nil {
+		return unprocessable("tree: " + err.Error())
 	}
 	sha, err := g.git(nil, "write-tree")
 	if err != nil {
@@ -231,17 +256,26 @@ func (g *gitCall) commit(in map[string]any) RESTResult {
 	if msg == "" || tree == "" {
 		return unprocessable("message and tree are required")
 	}
-	if _, ok := g.object(tree, "tree"); !ok {
+	if _, ok := g.object(tree, "tree"); !isSHA(tree) || !ok {
 		return unprocessable("tree " + tree + " is not in this repo")
 	}
 	args := []string{"commit-tree", tree, "-m", msg}
 	parents, _ := in["parents"].([]any)
 	for _, p := range parents {
 		ps, _ := p.(string)
-		if _, ok := g.object(ps, "commit"); !ok {
+		if _, ok := g.object(ps, "commit"); !isSHA(ps) || !ok {
 			return unprocessable("parent " + ps + " is not a commit in this repo")
 		}
 		args = append(args, "-p", ps)
+	}
+	for _, role := range []string{"author", "committer"} {
+		if p, _ := in[role].(map[string]any); p != nil {
+			if d, _ := p["date"].(string); d != "" {
+				if _, err := time.Parse(time.RFC3339, d); err != nil {
+					return unprocessable(role + ".date must be ISO 8601 (2026-08-01T12:00:00Z)")
+				}
+			}
+		}
 	}
 	g.env = append(person("AUTHOR", in["author"]), person("COMMITTER", in["committer"])...)
 	defer func() { g.env = nil }()
@@ -304,7 +338,7 @@ func (g *gitCall) refBody(ref, sha string) map[string]any {
 func (g *gitCall) createRef(in map[string]any) RESTResult {
 	ref, _ := in["ref"].(string)
 	sha, _ := in["sha"].(string)
-	if !strings.HasPrefix(ref, "refs/") || strings.Count(ref, "/") < 2 {
+	if !validRef(ref) {
 		return unprocessable("ref must be refs/heads/<name> or refs/tags/<name>")
 	}
 	if _, ok := g.object(sha, "commit"); !ok {
@@ -322,6 +356,9 @@ func (g *gitCall) createRef(in map[string]any) RESTResult {
 func (g *gitCall) updateRef(ref string, in map[string]any) RESTResult {
 	sha, _ := in["sha"].(string)
 	force, _ := in["force"].(bool)
+	if !validRef(ref) {
+		return unprocessable("Reference does not exist")
+	}
 	old, ok := g.object(ref, "commit")
 	if !ok {
 		return unprocessable("Reference does not exist")
@@ -395,7 +432,7 @@ func (g *gitCall) contents(p, ref string) RESTResult {
 	if _, ok := g.object(ref, "commit"); !ok {
 		return notFound("no ref " + ref)
 	}
-	spec := ref + ":" + p
+	spec := ref + ":" + p // ref passed object() above, so it does not start with "-"
 	typ, err := g.git(nil, "cat-file", "-t", spec)
 	if err != nil {
 		return notFound("no " + p + " at " + ref)
@@ -441,6 +478,39 @@ func (g *gitCall) entry(typ, p, sha string, size int, ref string) map[string]any
 		"type": typ, "name": path.Base(p), "path": p, "sha": sha, "size": size,
 		"url": g.base + "/contents/" + p + q, "git_url": g.base + "/git/" + map[string]string{"file": "blobs", "dir": "trees"}[typ] + "/" + sha,
 	}
+}
+
+// entryType is the object type each tree-entry mode must point at. Mode
+// 040000 (a subtree by sha) is not supported: give the files instead.
+var entryType = map[string]string{"100644": "blob", "100755": "blob", "120000": "blob", "160000": "commit"}
+
+var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+func isSHA(s string) bool { return shaRe.MatchString(s) }
+
+// validRef accepts refs/heads/<name> and refs/tags/<name> that git itself
+// accepts (git check-ref-format rules, checked without running git).
+func validRef(ref string) bool {
+	name, ok := strings.CutPrefix(ref, "refs/heads/")
+	if !ok {
+		name, ok = strings.CutPrefix(ref, "refs/tags/")
+	}
+	if !ok || name == "" || strings.HasPrefix(name, "-") || strings.HasSuffix(name, "/") ||
+		strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") || strings.Contains(name, "..") ||
+		strings.Contains(name, "//") || strings.Contains(name, "@{") {
+		return false
+	}
+	for _, c := range name {
+		if c < 0x20 || c == 0x7f || strings.ContainsRune(" ~^:?*[\\", c) {
+			return false
+		}
+	}
+	for _, part := range strings.Split(name, "/") {
+		if strings.HasPrefix(part, ".") {
+			return false
+		}
+	}
+	return true
 }
 
 func notFound(note string) RESTResult {

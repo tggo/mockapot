@@ -314,7 +314,13 @@ func (s *Server) ImportHAR(raw []byte, pinHost bool) (int, int, error) {
 // StartShutdown ends long-lived admin streams (dashboard feeds), which
 // http.Server.Shutdown would otherwise wait for until its deadline.
 // Register it with http.Server.RegisterOnShutdown.
-func (s *Server) StartShutdown() { s.stopOnce.Do(func() { close(s.stop) }) }
+func (s *Server) StartShutdown() {
+	s.stopOnce.Do(func() {
+		if s.stop != nil { // nil when Init never ran
+			close(s.stop)
+		}
+	})
+}
 
 func (s *Server) stopping() <-chan struct{} { return s.stop }
 
