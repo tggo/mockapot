@@ -56,7 +56,7 @@ func (h *Handler) REST(r *http.Request, body []byte) (res RESTResult, ok bool) {
 	}
 	owner, name, kind, rest := m[2], m[3], m[4], strings.TrimPrefix(m[5], "/")
 	name = strings.TrimSuffix(name, ".git")
-	if strings.HasPrefix(owner, ".") || strings.HasPrefix(name, ".") || name == "" {
+	if !nameRe.MatchString(owner) || !nameRe.MatchString(name) {
 		return notFound("bad repo name " + owner + "/" + name), true
 	}
 	g := &gitCall{
@@ -191,7 +191,7 @@ func (g *gitCall) tree(in map[string]any) RESTResult {
 		ent, _ := e.(map[string]any)
 		p, _ := ent["path"].(string)
 		mode, _ := ent["mode"].(string)
-		if p == "" || strings.ContainsAny(p, "\x00\n") || strings.HasPrefix(p, "/") {
+		if !validPath(p) {
 			return unprocessable("tree entry with a bad path")
 		}
 		if mode == "" {
@@ -280,8 +280,8 @@ func (g *gitCall) commit(in map[string]any) RESTResult {
 	g.env = append(person("AUTHOR", in["author"]), person("COMMITTER", in["committer"])...)
 	defer func() { g.env = nil }()
 	sha, err := g.git(nil, args...)
-	if err != nil {
-		return fail(err)
+	if err != nil { // inputs are checked; what git still refuses (a date before 1970) is the client's
+		return unprocessable("commit: " + err.Error())
 	}
 	g.env = nil
 	return RESTResult{Status: 201, Note: "commit " + short(sha), Body: g.commitBody(sha)}
@@ -341,14 +341,16 @@ func (g *gitCall) createRef(in map[string]any) RESTResult {
 	if !validRef(ref) {
 		return unprocessable("ref must be refs/heads/<name> or refs/tags/<name>")
 	}
-	if _, ok := g.object(sha, "commit"); !ok {
+	if _, ok := g.object(sha, "commit"); !isSHA(sha) || !ok {
 		return unprocessable("Object does not exist")
 	}
 	if _, ok := g.object(ref, "object"); ok {
 		return unprocessable("Reference already exists")
 	}
+	// Inputs are validated; what git still refuses (refs/heads/main/sub
+	// next to refs/heads/main) is the client's to fix, as on GitHub.
 	if _, err := g.git(nil, "update-ref", ref, sha); err != nil {
-		return fail(err)
+		return unprocessable("Reference cannot be created: " + err.Error())
 	}
 	return RESTResult{Status: 201, Note: "ref " + ref + " → " + short(sha), Body: g.refBody(ref, sha)}
 }
@@ -371,8 +373,10 @@ func (g *gitCall) updateRef(ref string, in map[string]any) RESTResult {
 			return unprocessable("Update is not a fast forward")
 		}
 	}
+	// Inputs are validated; what git still refuses (refs/heads/main/sub
+	// next to refs/heads/main) is the client's to fix, as on GitHub.
 	if _, err := g.git(nil, "update-ref", ref, sha); err != nil {
-		return fail(err)
+		return unprocessable("Reference cannot be created: " + err.Error())
 	}
 	return RESTResult{Status: 200, Note: "ref " + ref + " → " + short(sha), Body: g.refBody(ref, sha)}
 }
@@ -486,6 +490,24 @@ var entryType = map[string]string{"100644": "blob", "100755": "blob", "120000": 
 
 var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// nameRe is what GitHub allows in an owner or repo name; it also keeps the
+// repo dir a plain child of the git root.
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
+
+// validPath is a tree path git would store: relative, no empty, "." or ".."
+// parts, nothing inside .git.
+func validPath(p string) bool {
+	if p == "" || len(p) > 4096 || strings.ContainsAny(p, "\x00\n\r") {
+		return false
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
 func isSHA(s string) bool { return shaRe.MatchString(s) }
 
 // validRef accepts refs/heads/<name> and refs/tags/<name> that git itself
@@ -495,7 +517,7 @@ func validRef(ref string) bool {
 	if !ok {
 		name, ok = strings.CutPrefix(ref, "refs/tags/")
 	}
-	if !ok || name == "" || strings.HasPrefix(name, "-") || strings.HasSuffix(name, "/") ||
+	if !ok || name == "" || len(ref) > 255 || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") ||
 		strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") || strings.Contains(name, "..") ||
 		strings.Contains(name, "//") || strings.Contains(name, "@{") {
 		return false

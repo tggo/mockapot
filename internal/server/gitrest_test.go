@@ -176,3 +176,52 @@ func TestGitRESTHead(t *testing.T) {
 		t.Fatalf("HEAD missing: %d", rr.Code)
 	}
 }
+
+// Second review: remaining client mistakes are 422/404, never 500.
+func TestGitRESTEdges2(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	root := t.TempDir()
+	s := stubServer(t)
+	s.Git = &gitrepo.Handler{Root: root}
+	post := func(path, body string) (int, map[string]any) {
+		rr := do(s, "POST", path, body)
+		var v map[string]any
+		json.Unmarshal(rr.Body.Bytes(), &v)
+		return rr.Code, v
+	}
+	api := "/repos/acme/svc"
+	_, tr := post(api+"/git/trees", `{"tree":[{"path":"a","content":"a"}]}`)
+	_, c := post(api+"/git/commits", `{"message":"m","tree":"`+tr["sha"].(string)+`"}`)
+	sha := c["sha"].(string)
+	if code, _ := post(api+"/git/refs", `{"ref":"refs/heads/main","sha":"`+sha+`"}`); code != 201 {
+		t.Fatal(code)
+	}
+	cases := []struct {
+		path, body string
+		want       int
+	}{
+		{api + "/git/refs", `{"ref":"refs/heads//x","sha":"` + sha + `"}`, 422},
+		{api + "/git/refs", `{"ref":"refs/heads/main/sub","sha":"` + sha + `"}`, 422},
+		{api + "/git/refs", `{"ref":"refs/heads/y","sha":"main"}`, 422},
+		{api + "/git/commits", `{"message":"m","tree":"` + tr["sha"].(string) + `","author":{"name":"a","email":"e","date":"1800-01-01T00:00:00Z"}}`, 422},
+		{api + "/git/trees", `{"tree":[{"path":"../x","content":"x"}]}`, 422},
+		{api + "/git/trees", `{"tree":[{"path":".git/config","content":"x"}]}`, 422},
+		{api + "/git/trees", `{"tree":[{"path":"a//b","content":"x"}]}`, 422},
+		{api + "/git/trees", `{"tree":[{"path":"a/","content":"x"}]}`, 422},
+		{"/repos/" + strings.Repeat("o", 300) + "/svc/git/blobs", `{"content":"x"}`, 404},
+		{"/repos/-x/svc/git/blobs", `{"content":"x"}`, 404},
+		{"/repos/a%20b/svc/git/blobs", `{"content":"x"}`, 404},
+		{"/repos/%C3%A9/svc/git/blobs", `{"content":"x"}`, 404},
+	}
+	for _, tc := range cases {
+		if code, b := post(tc.path, tc.body); code != tc.want {
+			t.Errorf("%s %s: %d %v", tc.path, tc.body, code, b)
+		}
+	}
+	dirs, _ := filepath.Glob(filepath.Join(root, "*"))
+	if len(dirs) != 1 || filepath.Base(dirs[0]) != "acme" {
+		t.Fatalf("dirs in git root: %v", dirs)
+	}
+}
