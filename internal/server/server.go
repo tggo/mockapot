@@ -366,7 +366,7 @@ func (s *Server) adminWriteAllowed(r *http.Request) bool {
 func (s *Server) Mode() string {
 	m := "mock"
 	if s.Serve {
-		m = "serve (deployed: stubs only, admin read-only)"
+		m = "serve (deployed: stubs only)"
 	}
 	switch {
 	case s.Target != nil:
