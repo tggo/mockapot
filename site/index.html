@@ -165,6 +165,19 @@ curl -X POST localhost:8080/intercom/contacts/search \
   -H 'Authorization: Bearer test' -d '{}'</pre></div>
     </article>
 
+    <article class="card wide">
+      <h3>Several services in one run</h3>
+      <p>One process mocks every API the service calls. Vendor presets are served under <code>/&lt;preset&gt;/</code> on one port, so each base URL just gets its prefix; GitHub keeps its own <code>/api/v3</code> paths. When the URLs are baked into an SDK, <code>-proxy</code> keeps the real hosts and picks the stub by host. The dashboard labels each request with the preset that answered, and the filter matches it.</p>
+      <div class="code"><pre tabindex="0"># base URLs you can set
+mockapot -dir mocks -preset github,intercom,onesignal
+GITHUB_API_URL=http://localhost:8080/api/v3   # GitHub keeps its own paths
+INTERCOM_BASE_URL=http://localhost:8080/intercom
+
+# URLs baked into an SDK
+mockapot -dir mocks -proxy -preset github,intercom
+HTTPS_PROXY=http://localhost:8080 SSL_CERT_FILE=mocks/ca/ca.pem ./my-service</pre></div>
+    </article>
+
   </div>
 
   <h3 class="group" style="margin-top:3rem">Run the service unchanged</h3>
@@ -332,6 +345,7 @@ curl localhost:8080/v1/users/42</pre><button class="cp" type="button">Copy</butt
   <div class="links">
     <a href="https://github.com/tggo/mockapot/blob/main/README.md"><span class="t">README</span><span class="d">Sources, flags, supported WireMock subset, admin API table.</span></a>
     <a href="https://github.com/tggo/mockapot/blob/main/docs/proxy-mode.md"><span class="t">Proxy mode</span><span class="d">Trusting the CA in curl, Go, Node, Python, Java and Docker.</span></a>
+    <a href="https://github.com/tggo/mockapot/blob/main/docs/several-services.md"><span class="t">Several services</span><span class="d">Presets under a path prefix, proxy mode, host-pinned stubs.</span></a>
     <a href="https://github.com/tggo/mockapot/blob/main/docs/vendor-presets.md"><span class="t">Vendor presets</span><span class="d">Endpoints, doc links, latency estimates and chaos profiles per vendor.</span></a>
     <a href="https://github.com/tggo/mockapot/blob/main/docs/deploy.md"><span class="t">Deploy</span><span class="d"><code>-serve</code>, probes, metrics, Docker and Kubernetes.</span></a>
     <a href="https://github.com/tggo/mockapot/blob/main/docs/performance.md"><span class="t">Performance</span><span class="d">Load and soak scripts, measured RPS and latency.</span></a>

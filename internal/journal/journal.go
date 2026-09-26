@@ -30,6 +30,7 @@ type Entry struct {
 	Source  string `json:"source"`            // stub | spec | llm | rec | miss | error
 	Mapping string `json:"mapping,omitempty"` // stub file that answered or was created
 	Detail  string `json:"detail,omitempty"`  // spec operation, LLM error, ...
+	Preset  string `json:"preset,omitempty"`  // the preset whose stub or rule answered
 
 	Status      int                 `json:"status"`
 	RespHeaders map[string][]string `json:"respHeaders"`

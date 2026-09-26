@@ -176,6 +176,8 @@ td{height:28px;padding:0 8px;border-bottom:1px solid var(--line);white-space:now
 td.uri span{display:inline-block;transition:transform .12s ease-out}
 td.uri .hst{color:var(--dim);margin-right:.15em}
 td.uri .hst+.hst{margin-left:.3em}
+#rows tr:hover td.uri span span{transform:none}
+td.uri .pre{display:inline-block;margin-right:.4em;padding:0 .4em;border:1px solid var(--line);color:var(--dim);font-size:.85em;line-height:1.5;vertical-align:1px}
 #rows tr[aria-selected=true]{background:var(--sel)}
 #rows tr[aria-selected=true] td:last-child{box-shadow:inset -3px 0 0 var(--acc)}
 #rows tr:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
@@ -540,7 +542,7 @@ const srcLabel = (s) => s === "llm" ? "◆ llm" : s;
 function matches(e) {
   if (state.source && e.source !== state.source) return false;
   if (!state.q) return true;
-  return (e.method + " " + (e.proxied ? e.host : "") + e.uri + " " + (noAnswer(e) ? "fail " : "") + (e.chaos ? "chaos " : "") + e.status + " " + (e.mapping || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
+  return (e.method + " " + (e.proxied ? e.host : "") + e.uri + " " + (noAnswer(e) ? "fail " : "") + (e.chaos ? "chaos " : "") + e.status + " " + (e.mapping || "") + " " + (e.preset || "") + " " + (e.detail || "")).toLowerCase().includes(state.q.toLowerCase());
 }
 // A webhook's uri is the full target URL: show host dimmed and the path after it, like proxied rows.
 function target(e) {
@@ -559,7 +561,7 @@ function row(e, isNew) {
     el("td", { class: "tn" + (st === "4" ? " st4" : st === "5" || noAnswer(e) ? " st5" : ""), text: noAnswer(e) ? "fail" : e.status, title: noAnswer(e) ? (e.detail || "no response") : "" }),
     el("td", { class: "m m-" + e.method, text: e.method }),
     el("td", { class: "uri", title: tg.title },
-      el("span", {}, e.source === "webhook" ? el("span", { class: "hst", text: "→", "aria-label": "webhook to" }) : "", tg.host ? el("span", { class: "hst", text: tg.host }) : "", tg.path)),
+      el("span", {}, e.preset ? el("span", { class: "pre", text: e.preset, title: "answered by the " + e.preset + " preset" }) : "", e.source === "webhook" ? el("span", { class: "hst", text: "→", "aria-label": "webhook to" }) : "", tg.host ? el("span", { class: "hst", text: tg.host }) : "", tg.path)),
     el("td", { class: "ms tn" + (e.llmMs ? " slow" : ""), text: e.durationMs.toFixed(e.durationMs < 10 ? 1 : 0) }));
   const open = () => { select(e.id); if (matchMedia("(max-width:1100px)").matches) document.querySelector(".sheet").scrollIntoView({ behavior: "smooth" }); };
   tr.onclick = open;
@@ -762,6 +764,7 @@ async function select(id, keepScroll) {
     const kv = el("dl", { class: "kv tn" });
     const add = (k, v, cls) => { if (v === undefined || v === "" || v === null) return; const dd = el("dd", { class: cls || "" }); typeof v === "string" || typeof v === "number" ? dd.textContent = v : dd.append(v); kv.append(el("dt", { text: k }), dd); };
     add("source", el("span", {}, el("span", { class: "c c-" + e.source, text: srcLabel(e.source) }), e.chaos ? el("span", { class: "c c-chaos", text: "chaos" }) : ""));
+    if (e.preset) add("preset", e.preset);
     add(e.source === "state" ? "rule" : e.source === "proxy" ? "proxy stub" : wh ? "fired by stub" : "stub file", e.mapping);
     add(e.source === "proxy" ? "upstream" : "detail", e.detail, e.source === "error" || noAnswer(e) || /failed/.test(e.detail || "") ? "err" : "");
     add("status", noAnswer(e) ? "no response (target unreachable)" : e.status, noAnswer(e) ? "err" : "");

@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/tggo/mockapot/internal/gitrepo"
+	"github.com/tggo/mockapot/internal/preset"
 	"github.com/tggo/mockapot/internal/resource"
 	"io"
 	"log"
@@ -99,6 +100,7 @@ func (s *Server) Init(llmOn bool, hint string) {
 // outcome is what a handler reports about how it answered.
 type outcome struct {
 	source, mapping, detail string
+	preset                  string // preset whose stub or rule answered
 	llmMS                   float64
 	delayMS                 float64 // injected by the stub (after -latency)
 	chaos                   bool    // a chaos rule answered instead of the stub
@@ -181,7 +183,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e := &journal.Entry{
 		Time: start, Method: r.Method, URI: r.URL.RequestURI(), Host: r.Host, Remote: r.RemoteAddr,
 		ReqHeaders: redact(r.Header, s.LogSecrets), ReqSize: len(body),
-		Source: out.source, Mapping: out.mapping, Detail: out.detail,
+		Source: out.source, Mapping: out.mapping, Detail: out.detail, Preset: out.preset,
 		Status: rec.status, RespHeaders: redact(w.Header(), s.LogSecrets), RespSize: rec.n,
 		Truncated:  len(body) > journal.MaxBody || rec.n > journal.MaxBody,
 		DurationMS: ms(time.Since(start)), LLMMS: out.llmMS, DelayMS: out.delayMS, Chaos: out.chaos, Hints: out.hints,
@@ -222,7 +224,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		s.forward(w, r, m.Response, out)
 		return
 	} else if m != nil {
-		out.source, out.mapping = "stub", baseName(m.File())
+		out.source, out.mapping, out.preset = "stub", baseName(m.File()), presetOf(m.Name, " preset: ")
 		wr, err := s.Stubs.Write(w, r, body, m)
 		out.delayMS, out.chaos = ms(wr.Delay), wr.Chaos != ""
 		if wr.Chaos != "" {
@@ -253,6 +255,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 	if s.Res != nil {
 		if res, ok := s.Res.Handle(r, body); ok {
 			out.source, out.mapping, out.detail = "state", res.Rule, res.Note
+			out.preset = presetOf(res.Rule, "-")
 			if res.Body == nil {
 				w.WriteHeader(res.Status)
 			} else {
@@ -714,4 +717,16 @@ func (k *keyLocks) lock(key string) (unlock func()) {
 func bodyKey(b []byte) string {
 	sum := sha1.Sum(b)
 	return hex.EncodeToString(sum[:8])
+}
+
+// presetOf names the preset a stub or rule came from. Preset stubs are named
+// "<preset> preset: ...", preset rules "<preset>-..."; a renamed stub simply
+// loses its label.
+func presetOf(name, sep string) string {
+	for _, p := range preset.Names() {
+		if strings.HasPrefix(name, p+sep) {
+			return p
+		}
+	}
+	return ""
 }
