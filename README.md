@@ -35,7 +35,7 @@ No gateway is required: use a provider directly, or put [LiteLLM](https://github
 
 `-model` overrides the model (Anthropic default `claude-haiku-5-5`). Different unknown endpoints are generated in parallel; identical requests wait for the first and get its saved stub.
 
-Several APIs in one run: `-preset github,intercom,onesignal` serves each under `/<preset>/` on one port, or `-proxy` keeps the real hosts; see [docs/several-services.md](docs/several-services.md). The dashboard labels each request with the preset that answered.
+Several APIs in one run: `-preset github,intercom,onesignal` serves each under `/<preset>/` on one port, `-preset intercom:8081` gives a preset its own port with the vendor's paths, or `-proxy` keeps the real hosts; see [docs/several-services.md](docs/several-services.md). The dashboard labels each request with the preset that answered.
 
 Point the service under test at it: base URL → `http://localhost:8080`, and for Google clients use `option.WithEndpoint(...)` + `option.WithoutAuthentication()`.
 

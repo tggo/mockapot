@@ -27,7 +27,29 @@ curl localhost:8080/intercom/contacts/abc -H 'Authorization: Bearer test'
 curl -X POST localhost:8080/onesignal/notifications -H 'Authorization: Key test' -d '{}'
 ```
 
-## 2. URLs baked into an SDK: proxy mode
+## 2. Only the host and port can change: a port per preset
+
+When the config takes a host (or `host:port`) and the path stays the
+vendor's, give the preset its own port with `name:port`:
+
+```sh
+mockapot -dir mocks -preset intercom:8081,onesignal:8082,github:8083
+```
+
+```sh
+INTERCOM_BASE_URL=http://localhost:8081      # was https://api.intercom.io
+ONESIGNAL_API_URL=http://localhost:8082      # was https://api.onesignal.com
+GITHUB_API_URL=http://localhost:8083/api/v3  # GHES-style client
+```
+
+`http://localhost:8081/contacts/abc` answers exactly like
+`http://localhost:8080/intercom/contacts/abc`, and is journaled that way. A
+vendor with several hosts (Amplitude, AppsFlyer) works on one port, since its
+paths do not overlap. The main port keeps the dashboard and admin API; a
+preset port answers only the vendor's paths. A preset port is plain http, so
+the scheme must be changeable too; if `https` is fixed, use proxy mode.
+
+## 3. URLs baked into an SDK: proxy mode
 
 Keep the real hosts. mockapot answers as a proxy and picks the stub by the
 host the request was meant for.
@@ -39,7 +61,7 @@ HTTPS_PROXY=http://localhost:8080 SSL_CERT_FILE=mocks/ca/ca.pem ./my-service
 
 Per-language CA setup is in [proxy-mode.md](proxy-mode.md).
 
-## 3. Your own APIs: pin stubs to a host
+## 4. Your own APIs: pin stubs to a host
 
 ```json
 {

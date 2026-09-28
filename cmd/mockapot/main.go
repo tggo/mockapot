@@ -44,7 +44,7 @@ func main() {
 	harHost := flag.Bool("har-host", false, "with -import-har: pin each stub to the host it was recorded from (for -proxy)")
 	proxyMode := flag.Bool("proxy", false, "also act as an HTTP(S) proxy: clients set HTTPS_PROXY=http://<addr> and trust <dir>/ca/ca.pem (made on first use)")
 	gitStore := flag.Bool("git-store", false, "keep git pushes in bare repos under <dir>/git (needs git); default: accept and discard")
-	presetName := flag.String("preset", "", "add ready-made mocks for APIs into -dir (never overwrites), comma-separated: "+strings.Join(preset.Names(), ", "))
+	presetName := flag.String("preset", "", "add ready-made mocks for APIs into -dir (never overwrites), comma-separated; name:port also serves that preset on its own port with the API's own paths (intercom:8081). Presets: "+strings.Join(preset.Names(), ", "))
 	publicHost := flag.String("public-host", "", "host[:port] that {{host}} in resources.json gives (clone_url, html_url), instead of the Host header the client called")
 	presetSpec := flag.Bool("preset-spec", false, "with -preset: also download the API's OpenAPI spec into specs/ (GitHub: 12 MB file, ~160 MB RAM after a ~650 MB load peak; Intercom: 0.9 MB, version 2.14; other presets have no spec; answers endpoints no rule or stub covers)")
 	maxBody := flag.Int64("max-body", server.DefaultMaxRequestBody>>20, "largest request body in MB; bigger ones get 413")
@@ -69,9 +69,20 @@ func main() {
 		loadDotEnv(".env")
 	}
 
+	type presetPort struct{ name, addr string }
+	var presetPorts []presetPort
 	for _, name := range strings.Split(*presetName, ",") {
 		if name = strings.TrimSpace(name); name == "" {
 			continue
+		}
+		// "intercom:8081" also serves the preset on its own port, on the
+		// -addr interface; "intercom:0.0.0.0:8081" names the address.
+		if n, port, ok := strings.Cut(name, ":"); ok {
+			name = n
+			if !strings.Contains(port, ":") {
+				port = hostOf(*addr) + ":" + port
+			}
+			presetPorts = append(presetPorts, presetPort{name, port})
 		}
 		wrote, err := preset.Apply(name, *dir, *presetSpec)
 		if err != nil {
@@ -173,19 +184,36 @@ func main() {
 	}
 	log.Printf("dashboard: http://localhost%s/__ui/", portOf(*addr))
 	log.Printf("mockapot on %s: %d mappings, %d specs, llm=%v, record=%q", *addr, stubs.Len(), len(srv.Specs), *useLLM, *record)
-	listen(srv, *addr, *shutdownDelay, *shutdownTimeout)
+	extra := map[string]http.Handler{}
+	for _, pp := range presetPorts {
+		if _, dup := extra[pp.addr]; dup || pp.addr == *addr {
+			log.Fatalf("-preset %s: address %s is already used", pp.name, pp.addr)
+		}
+		prefix := preset.PathPrefix(pp.name)
+		extra[pp.addr] = srv.PresetPort(prefix)
+		log.Printf("preset %s on its own port: http://localhost%s/... = http://localhost%s%s/...", pp.name, portOf(pp.addr), portOf(*addr), prefix)
+	}
+	listen(srv, *addr, extra, *shutdownDelay, *shutdownTimeout)
 }
 
 // listen serves until SIGTERM/SIGINT, then: /__ready turns 503, after delay
 // the listener closes, and in-flight requests get up to timeout to finish.
 // Hijacked connections (proxy tunnels, faults) are not waited for.
-func listen(srv *server.Server, addr string, delay, timeout time.Duration) {
+// extra maps more addresses to their handlers (preset ports); they start
+// and stop with the main one.
+func listen(srv *server.Server, addr string, extra map[string]http.Handler, delay, timeout time.Duration) {
 	hs := &http.Server{Addr: addr, Handler: srv, ReadHeaderTimeout: 30 * time.Second}
 	hs.RegisterOnShutdown(srv.StartShutdown) // close dashboard feeds, or Shutdown waits for them
+	all := []*http.Server{hs}
+	for a, h := range extra {
+		all = append(all, &http.Server{Addr: a, Handler: h, ReadHeaderTimeout: 30 * time.Second})
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	errc := make(chan error, 1)
-	go func() { errc <- hs.ListenAndServe() }()
+	errc := make(chan error, len(all))
+	for _, x := range all {
+		go func() { errc <- x.ListenAndServe() }()
+	}
 	select {
 	case err := <-errc:
 		log.Fatal(err)
@@ -197,8 +225,14 @@ func listen(srv *server.Server, addr string, delay, timeout time.Duration) {
 	time.Sleep(delay)
 	sctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	if err := hs.Shutdown(sctx); err != nil {
-		log.Printf("shutdown: %v (requests still running were cut)", err)
+	failed := false
+	for _, x := range all {
+		if err := x.Shutdown(sctx); err != nil {
+			log.Printf("shutdown %s: %v (requests still running were cut)", x.Addr, err)
+			failed = true
+		}
+	}
+	if failed {
 		os.Exit(1)
 	}
 	log.Print("shutdown: clean")
@@ -219,6 +253,15 @@ func loadDotEnv(path string) {
 		}
 		os.Setenv(k, strings.Trim(v, `"'`))
 	}
+}
+
+// hostOf is the interface part of an address: "127.0.0.1" of
+// "127.0.0.1:8080", "" of ":8080".
+func hostOf(addr string) string {
+	if i := strings.LastIndex(addr, ":"); i >= 0 {
+		return addr[:i]
+	}
+	return ""
 }
 
 func portOf(addr string) string {

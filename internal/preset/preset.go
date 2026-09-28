@@ -26,15 +26,19 @@ type Preset struct {
 	Name    string
 	SpecURL string // downloaded into specs/ when missing ("" = none)
 	Spec    string // file name under specs/
+	// OwnPaths: the stubs carry no host, so there is no /<preset>/ copy and
+	// the preset answers on the API's own paths (GitHub: /api/v3, /repos...).
+	OwnPaths bool
 }
 
 // The GHES spec is pinned to one commit of github/rest-api-description, so a
 // run is reproducible; bump it deliberately.
 var presets = map[string]Preset{
 	"github": {
-		Name:    "github",
-		SpecURL: "https://raw.githubusercontent.com/github/rest-api-description/6d14f829a5/descriptions/ghes-3.23/ghes-3.23.json",
-		Spec:    "ghes-3.23.json",
+		Name:     "github",
+		SpecURL:  "https://raw.githubusercontent.com/github/rest-api-description/6d14f829a5/descriptions/ghes-3.23/ghes-3.23.json",
+		Spec:     "ghes-3.23.json",
+		OwnPaths: true,
 	},
 	// The vendor presets are hand-written stubs from public docs; see
 	// docs/vendor-presets.md. Only Intercom has a public spec with a
@@ -60,6 +64,15 @@ func Names() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// PathPrefix is where the preset answers when the base URL points at
+// mockapot: "/intercom" for a vendor preset, "" for one on its own paths.
+func PathPrefix(name string) string {
+	if p, ok := presets[name]; ok && !p.OwnPaths {
+		return "/" + name
+	}
+	return ""
 }
 
 // Apply writes the preset's files into dir (skipping existing ones) and,
