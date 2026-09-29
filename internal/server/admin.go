@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/tggo/mockapot/internal/llm"
 	"github.com/tggo/mockapot/internal/resource"
@@ -95,7 +96,8 @@ var uiFiles embed.FS
 //	DELETE /__admin/mappings/{file}         delete a stub file
 //	POST   /__admin/reload                  re-read mappings/ from disk
 //	GET    /__admin/resources               stateful rules and the items created so far
-//	POST   /__admin/resources               add (or replace by name) a rule, saved to resources.json
+//	POST   /__admin/resources[?mode=]       add a rule, saved to resources.json; a taken name is 409
+//	                                         unless mode=replace (drop the old) or mode=append (another route, same items)
 //	DELETE /__admin/resources[?git=true]    forget every created item (and the pushed git repos)
 //	GET    /__admin/git                     git mode and the bare repos kept by -git-store
 //	DELETE /__admin/git                     delete those bare repos
@@ -274,7 +276,16 @@ func (s *Server) adminRoutes() http.Handler {
 			writeJSON(w, 409, map[string]string{"error": "no resource store"})
 			return
 		}
-		if err := s.Res.Add(&rule); err != nil {
+		mode := r.URL.Query().Get("mode")
+		if mode != "" && mode != "replace" && mode != "append" {
+			writeJSON(w, 400, map[string]string{"error": "mode is replace or append"})
+			return
+		}
+		if err := s.Res.Add(&rule, mode); errors.Is(err, resource.ErrExists) {
+			writeJSON(w, 409, map[string]string{"error": fmt.Sprintf("resource rule %q exists", rule.Name),
+				"hint": "?mode=append adds this rule as another route to the same items (e.g. a template generate endpoint next to POST /orgs/{o}/repos); ?mode=replace drops the old rule"})
+			return
+		} else if err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}

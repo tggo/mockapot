@@ -54,7 +54,7 @@ All JSON. `B=[[.Base]]`
 | `DELETE $B/__admin/mappings/{file}` | delete a stub file |
 | `POST $B/__admin/reload` | re-read mappings from disk after editing files |
 | `GET $B/__admin/resources` | resource rules and every item created so far |
-| `POST $B/__admin/resources` | add or replace (by `name`) a resource rule; saved to `resources.json` |
+| `POST $B/__admin/resources[?mode=]` | add a resource rule, saved to `resources.json`. A taken `name` is 409; `?mode=append` adds another route to the same items (rules share items by name, e.g. a template `generate` endpoint next to `POST /orgs/{o}/repos`), `?mode=replace` drops the old rule |
 | `DELETE $B/__admin/resources` | forget all created items (rules stay) |
 | `GET $B/__admin/ca.pem` | proxy mode: the CA certificate clients must trust (404 without `-proxy`) |
 | `PUT $B/__admin/config` | `{"llm": true/false, "hint": "Google Calendar API v3"}`; 409 if no LLM key |

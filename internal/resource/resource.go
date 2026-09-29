@@ -29,6 +29,7 @@ package resource
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -166,18 +167,38 @@ func (r *Rule) compile() error {
 	return nil
 }
 
-// Add appends a rule and writes resources.json.
-func (s *Store) Add(r *Rule) error {
+// ErrExists: Add was given a name that is already taken, without saying
+// whether to replace the rule or add a route next to it.
+var ErrExists = errors.New("a resource rule with this name exists")
+
+// Add saves a rule into resources.json. A new name is added. For a name that
+// is taken, mode says what to do: "replace" drops the rules of that name,
+// "append" keeps them and adds this one as another route to the same items
+// (rules share their items by name: a template "generate" endpoint that
+// creates repos GET /repos/{o}/{n} then finds). Anything else is ErrExists.
+func (s *Store) Add(r *Rule, mode string) error {
 	if err := r.compile(); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rules := []*Rule{}
+	taken := false
 	for _, x := range s.file.Resources {
 		if x.Name != r.Name {
 			rules = append(rules, x)
+			continue
 		}
+		taken = true
+		if mode == "append" && x.Collection == r.Collection && x.Item == r.Item {
+			return fmt.Errorf("rule %q already has collection %s and item %s: change one of them, or replace", r.Name, r.Collection, r.Item)
+		}
+		if mode != "replace" {
+			rules = append(rules, x)
+		}
+	}
+	if taken && mode != "replace" && mode != "append" {
+		return ErrExists
 	}
 	s.file.Resources = append(rules, r)
 	b, _ := json.MarshalIndent(s.file, "", "  ")
