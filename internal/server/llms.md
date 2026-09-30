@@ -143,7 +143,7 @@ A stub can call the service back once its answer is sent (a Stripe event, a CI c
 
 ## Presets
 
-`mockapot -preset github` adds ready-made GitHub mocks (both GHES `/api/v3/...` and api.github.com paths without the prefix) into the dir: stateful repos and pulls in `resources.json`, templated stubs `gh-*.json` (users, git blobs/trees/commits/refs, commits, branch protection, GraphQL fallback). Existing files are never overwritten, so edit them freely. PR create needs `head` and `base` (422 otherwise) and answers them as `{ref, sha, label}`; refs with `/` in the branch name work. Point the client at `http://<mock>/api/v3` or `http://<mock>` (REST), `/api/graphql` or `/graphql` and `/<owner>/<repo>.git` (git). Endpoints none of these cover are a miss (with hints): add a stub.
+`mockapot -preset github` adds ready-made GitHub mocks (both GHES `/api/v3/...` and api.github.com paths without the prefix) into the dir: stateful repos and pulls in `resources.json` (PR merge `PUT …/pulls/{n}/merge`, reviews, `?state=` filter and paging; Actions runs from `POST …/actions/workflows/{file}/dispatches` with `{total_count, workflow_runs}` lists, `pending_deployments` approve/reject, jobs, cancel, rerun; deployments and statuses with `?environment=`; check runs and `GET …/commits/{sha}/check-runs`). A simulation moves a run or check run along with `PATCH` on its item (`{"status": "completed", "conclusion": "success"}`), templated stubs `gh-*.json` (users, git blobs/trees/commits/refs, commits, branch protection, GraphQL fallback). Existing files are never overwritten, so edit them freely. PR create needs `head` and `base` (422 otherwise) and answers them as `{ref, sha, label}`; refs with `/` in the branch name work. Point the client at `http://<mock>/api/v3` or `http://<mock>` (REST), `/api/graphql` or `/graphql` and `/<owner>/<repo>.git` (git). Endpoints none of these cover are a miss (with hints): add a stub.
 
 Vendor presets (`amplitude`, `appsflyer`, `esputnik`, `google-analytics-admin`, `intercom`, `onesignal`; `-preset intercom,onesignal`) are plain stubs written from the vendors' public docs. Each is pinned to the vendor's real host (proxy mode) and has a twin under `/<preset>/...` (point the base URL at `http://<mock>/intercom`). When only host:port of the base URL can change, `-preset intercom:8081` serves the preset on its own port with the vendor's own paths (`http://<mock>:8081/contacts`); admin stays on the main port. Latency is a log-normal estimate, and `-chaos on` adds the documented 429 answers. Endpoint tables, estimates and unverified parts: `docs/vendor-presets.md`. Only Intercom has a spec (`-preset-spec`, MIT, pinned). `-preset-spec` also downloads the GHES OpenAPI spec so every endpoint answers with the documented shape, at the cost of a 12 MB download and ~160 MB of RAM.
 
@@ -168,6 +168,25 @@ For APIs where a create must be visible to a later read (create repo, then get r
 - `"afterSeparator": {"head": ":"}` keeps the part of a `fromBody` value after the separator when it has one (GitHub sends a PR head as `owner:branch`).
 - Create answers 201 with the item; a second create of the same item answers `conflictStatus` (default 409) with `conflictBody` (default `{"message": "already exists: <item>"}`); a body without a `fromBody` field answers 422. PUT on a missing item creates it.
 - `persist: true` keeps items in `<dir>/resources.state.json` across restarts. Reset with `DELETE $B/__admin/resources`. Stubs still win over rules.
+
+Lifecycle (all optional; the GitHub preset uses them for PRs, Actions runs, deployments and check runs, so read its `resources.json` as the worked example):
+
+| Field | Does |
+|---|---|
+| `filters: {"state": "state"}` | `?state=open` keeps items whose `state` is `open`; `all` keeps all; dotted fields work (`"base": "base.ref"`) |
+| `filterDefaults: {"state": "open"}` | value used when the query has none |
+| `paginate: true` | `?per_page=` (default 30, max 100) and `?page=` |
+| `newestFirst: true` | last created first |
+| `listWrap: {"items": "workflow_runs", "count": "total_count"}` | list answered as an object; `count` is the total before paging |
+| `listIn: "/repos/{owner}/{repo}/actions/runs"` | the list an item is created into and a GET lists from, when that is not the request path (a dispatch creates a run; `/commits/{ref}/check-runs` lists check runs) |
+| `listWhere: {"head_sha": "{{ref}}"}` | keep items whose field equals the filled template |
+| `createStatus: 204` | status of a create (204 = no body) |
+| `valueMap: {"event": {"APPROVE": "APPROVED"}}` | store a `fromBody` value as another |
+| `requireParent: "/repos/{owner}/{repo}/pulls/{number}"` | create is 404 unless that item exists (any rule) |
+| `onPatch: [{"when": {"state": "closed"}, "set": {"closed_at": "{{now}}"}}]` | extra fields a PATCH with those values sets |
+| `actions: [{"method": "PUT", "path": "/merge", ...}]` | endpoint under the item: `require` (else `requireStatus`, default 409, with `requireMessage`), `whenBody` (picks among actions on one path), `set`, `status` (default 200; 204 = no body), answer `respond` (template) or `respondField` (+ `wrap`) or the item |
+
+Templates in `defaults`, `set` and `respond` also take `{{item.a.b}}` (the item after `set`; keeps its JSON type when it is the whole value) and modifiers `{{workflow_id|stem|title}}` (`deploy-prod.yml` → `Deploy prod`; also `upper`, `lower`). Several rules with one name share items: add one with `POST $B/__admin/resources?mode=append`.
 
 ## Recipes
 

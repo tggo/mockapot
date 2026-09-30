@@ -134,6 +134,7 @@ mockapot -dir mocks -llm -llm-hint "Google Calendar API v3"</pre></div>
     <article class="card">
       <h3>Stateful resources</h3>
       <p>For APIs where a create must show up in a later read. A rule in <code>resources.json</code> makes a collection stateful: POST creates (201), GET returns it (404 before), a repeat create conflicts, list, PATCH and DELETE work. Stubs still win over rules.</p>
+      <p>Rules also describe a lifecycle: list filters and paging (<code>filters</code>, <code>paginate</code>), a wrapped list (<code>listWrap</code> gives <code>{total_count, workflow_runs}</code>), and action endpoints under an item that check and change it (<code>actions</code>: <code>PUT …/merge</code> needs <code>state: open</code> and sets <code>merged_at</code>). No code, only JSON you can read and edit.</p>
       <div class="code"><pre tabindex="0">{"resources": [{
   "name": "invoices",
   "collection": "/v1/invoices",
@@ -152,6 +153,7 @@ mockapot -dir mocks -llm -llm-hint "Google Calendar API v3"</pre></div>
     <article class="card">
       <h3>GitHub preset</h3>
       <p><code>-preset github</code> writes stateful repos and pull requests plus templated stubs for users, git blobs, trees, commits, refs, branch protection and a GraphQL fallback into your mocks dir. It never overwrites existing files, so edit freely. Serves both GHES <code>/api/v3</code> and api.github.com paths.</p>
+      <p>Stateful beyond create and get: PR merge and reviews with a <code>?state=</code> filter, Actions runs started by a workflow dispatch with approve and reject of pending deployments, deployments with statuses, and check runs per commit. The mock never advances a run on its own; your simulation moves it with a <code>PATCH</code>, so tests stay deterministic.</p>
       <p>Optional <code>-preset-spec</code> adds the GHES OpenAPI spec for all other endpoints, at the cost of a 12 MB download and about 160 MB of RAM once loaded.</p>
       <div class="code"><pre tabindex="0">mockapot -dir mocks -preset github</pre></div>
     </article>

@@ -57,7 +57,21 @@ type Rule struct {
 	ConflictBody   json.RawMessage   `json:"conflictBody,omitempty"`   // its JSON body; default {"message": "already exists: <item>"}
 	Defaults       json.RawMessage   `json:"defaults,omitempty"`       // object merged under the body
 
-	coll, item *pattern
+	// Lifecycle (lifecycle.go): list shape and filters, action endpoints.
+	Filters        map[string]string            `json:"filters,omitempty"`
+	FilterDefaults map[string]string            `json:"filterDefaults,omitempty"`
+	Paginate       bool                         `json:"paginate,omitempty"`
+	NewestFirst    bool                         `json:"newestFirst,omitempty"`
+	ListWrap       *Wrap                        `json:"listWrap,omitempty"`
+	ListIn         string                       `json:"listIn,omitempty"`
+	ListWhere      map[string]string            `json:"listWhere,omitempty"`
+	CreateStatus   int                          `json:"createStatus,omitempty"`
+	ValueMap       map[string]map[string]string `json:"valueMap,omitempty"`
+	RequireParent  string                       `json:"requireParent,omitempty"`
+	OnPatch        []Change                     `json:"onPatch,omitempty"`
+	Actions        []Action                     `json:"actions,omitempty"`
+
+	coll, item, listIn, parent *pattern
 }
 
 // entry remembers where an item was created, so a list of /orgs/a/projects
@@ -164,7 +178,7 @@ func (r *Rule) compile() error {
 			return fmt.Errorf("resource %s: defaults must be a JSON object", r.Name)
 		}
 	}
-	return nil
+	return r.compileLifecycle(known)
 }
 
 // ErrExists: Add was given a name that is already taken, without saying
@@ -264,6 +278,9 @@ func (s *Store) host(r *http.Request) string {
 
 func (s *Store) handle(r *http.Request, body []byte) (res Result, ok bool) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
+	if res, ok := s.action(r, path, body); ok {
+		return res, true
+	}
 	for _, rule := range s.file.Resources {
 		if vars, hit := rule.item.match(path); hit {
 			vars["host"] = s.host(r)
@@ -274,8 +291,8 @@ func (s *Store) handle(r *http.Request, body []byte) (res Result, ok bool) {
 			switch r.Method {
 			case http.MethodPost:
 				return s.create(rule, vars, body), true
-			case http.MethodGet:
-				return s.list(rule, path), true
+			case http.MethodGet, http.MethodHead:
+				return s.listItems(rule, rule.listKey(vars), vars, r.URL.Query()), true
 			}
 		}
 	}
@@ -303,8 +320,14 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 				vars[v] = after
 			}
 		}
+		if m, ok := rule.ValueMap[v][vars[v]]; ok {
+			vars[v] = m
+		}
 	}
-	coll := rule.coll.fill(vars)
+	if rule.parent != nil && !s.parentExists(rule.parent.fill(vars)) {
+		return Result{Status: 404, Rule: rule.Name, Body: errBody("Not Found"), Note: "no parent " + rule.parent.fill(vars)}
+	}
+	coll := rule.listKey(vars)
 	n := s.seqs[coll] + 1
 	vars["seq"] = strconv.Itoa(n)
 	key := rule.item.fill(vars)
@@ -328,18 +351,14 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 	s.items[rule.Name][key] = obj
 	s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 	s.save()
-	return Result{Status: http.StatusCreated, Rule: rule.Name, Body: obj, Note: "created " + key}
-}
-
-func (s *Store) list(rule *Rule, collPath string) Result {
-	out := []any{}
-	// Items whose collection is this path: refill the collection template from each item's vars.
-	for _, e := range s.order[rule.Name] {
-		if obj, ok := s.items[rule.Name][e.Key]; ok && e.Coll == collPath {
-			out = append(out, obj)
-		}
+	if rule.CreateStatus == http.StatusNoContent {
+		return Result{Status: http.StatusNoContent, Rule: rule.Name, Note: "created " + key}
 	}
-	return Result{Status: 200, Rule: rule.Name, Body: out, Note: fmt.Sprintf("list %d", len(out))}
+	st := rule.CreateStatus
+	if st == 0 {
+		st = http.StatusCreated
+	}
+	return Result{Status: st, Rule: rule.Name, Body: obj, Note: "created " + key}
 }
 
 func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, body []byte) Result {
@@ -371,12 +390,15 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 			if s.items[rule.Name] == nil {
 				s.items[rule.Name] = map[string]map[string]any{}
 			}
-			coll := rule.coll.fill(vars)
+			coll := rule.listKey(vars)
 			s.seqs[coll]++
 			obj, status = s.defaults(rule, vars, s.seqs[coll]), http.StatusCreated
 			s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 		}
 		overlay(obj, in)
+		if method == http.MethodPatch {
+			rule.patched(obj, in, vars)
+		}
 		s.items[rule.Name][key] = obj
 		s.save()
 		return Result{Status: status, Rule: rule.Name, Body: obj, Note: strings.ToLower(method) + " " + key}
@@ -384,52 +406,76 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 	return Result{Status: http.StatusMethodNotAllowed, Rule: rule.Name, Body: errBody("method not allowed"), Note: method}
 }
 
-// defaults renders the rule's defaults: {{var}} from vars, {{seq}} (a number
-// when it is the whole string), {{uuid}}, {{now}}.
+// defaults renders the rule's defaults (see render).
 func (s *Store) defaults(rule *Rule, vars map[string]string, seq int) map[string]any {
 	obj := map[string]any{}
 	if len(rule.Defaults) == 0 {
 		return obj
 	}
 	json.Unmarshal(rule.Defaults, &obj)
-	var fill func(v any) any
-	fill = func(v any) any {
-		switch t := v.(type) {
-		case string:
-			if t == "{{seq}}" {
-				return seq
-			}
-			return placeholder.ReplaceAllStringFunc(t, func(m string) string {
-				name := m[2 : len(m)-2]
-				switch name {
-				case "seq":
-					return strconv.Itoa(seq)
-				case "uuid":
-					return uuid()
-				case "sha": // a git object id
-					var b [20]byte
-					rand.Read(b[:])
-					return fmt.Sprintf("%x", b)
-				case "now":
-					return time.Now().UTC().Format(time.RFC3339)
-				}
-				if x, ok := vars[name]; ok {
-					return x
-				}
-				return m
-			})
-		case map[string]any:
-			for k, c := range t {
-				t[k] = fill(c)
-			}
-		case []any:
-			for i, c := range t {
-				t[i] = fill(c)
+	return render(obj, vars, seq, nil).(map[string]any)
+}
+
+// render fills templates in a decoded JSON value, in place: {{var}} from
+// vars, {{seq}} (a number when it is the whole string), {{uuid}}, {{sha}}
+// (a git object id), {{now}}, {{item.a.b}} from item (keeping its JSON type
+// when it is the whole string), and modifiers {{var|stem|title}}.
+func render(v any, vars map[string]string, seq int, item map[string]any) any {
+	switch t := v.(type) {
+	case string:
+		if t == "{{seq}}" && seq > 0 {
+			return seq
+		}
+		if m := placeholder.FindStringSubmatch(t); m != nil && m[0] == t && strings.HasPrefix(m[1], "item.") && m[2] == "" {
+			if x, ok := field(item, strings.TrimPrefix(m[1], "item.")); ok {
+				return clone(x)
 			}
 		}
-		return v
+		return placeholder.ReplaceAllStringFunc(t, func(whole string) string {
+			parts := strings.Split(whole[2:len(whole)-2], "|")
+			val, ok := lookup(parts[0], vars, seq, item)
+			if !ok {
+				return whole
+			}
+			for _, mod := range parts[1:] {
+				val = modify(val, mod)
+			}
+			return val
+		})
+	case map[string]any:
+		for k, c := range t {
+			t[k] = render(c, vars, seq, item)
+		}
+	case []any:
+		for i, c := range t {
+			t[i] = render(c, vars, seq, item)
+		}
 	}
-	return fill(obj).(map[string]any)
+	return v
+}
+
+func lookup(name string, vars map[string]string, seq int, item map[string]any) (string, bool) {
+	switch name {
+	case "seq":
+		return strconv.Itoa(seq), seq > 0
+	case "uuid":
+		return uuid(), true
+	case "sha":
+		var b [20]byte
+		rand.Read(b[:])
+		return fmt.Sprintf("%x", b), true
+	case "now":
+		return time.Now().UTC().Format(time.RFC3339), true
+	}
+	if strings.HasPrefix(name, "item.") {
+		x, ok := field(item, strings.TrimPrefix(name, "item."))
+		if !ok {
+			return "", false
+		}
+		return jsonpath.String(x), true
+	}
+	x, ok := vars[name]
+	return x, ok
 }
 
 // overlay copies the body onto the item, except where the item has an object
@@ -445,7 +491,7 @@ func overlay(obj, in map[string]any) {
 	}
 }
 
-var placeholder = regexp.MustCompile(`\{\{[A-Za-z_][A-Za-z0-9_]*\}\}`)
+var placeholder = regexp.MustCompile(`\{\{([A-Za-z_][A-Za-z0-9_.]*)((?:\|[a-z]+)*)\}\}`)
 
 func errBody(msg string) map[string]string { return map[string]string{"message": msg} }
 
