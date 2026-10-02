@@ -153,7 +153,7 @@ mockapot -dir mocks -llm -llm-hint "Google Calendar API v3"</pre></div>
     <article class="card">
       <h3>GitHub preset</h3>
       <p><code>-preset github</code> writes stateful repos and pull requests plus templated stubs for users, git blobs, trees, commits, refs, branch protection and a GraphQL fallback into your mocks dir. It never overwrites existing files, so edit freely. Serves both GHES <code>/api/v3</code> and api.github.com paths.</p>
-      <p>Stateful beyond create and get: PR merge and reviews with a <code>?state=</code> filter, Actions runs started by a workflow dispatch with approve and reject of pending deployments, deployments with statuses, and check runs per commit. The mock never advances a run on its own; your simulation moves it with a <code>PATCH</code>, so tests stay deterministic.</p>
+      <p>Stateful beyond create and get: PR merge and reviews with a <code>?state=</code> filter, Actions runs started by a workflow dispatch with approve and reject of pending deployments, deployments with statuses, and check runs per commit. Issues, comments, labels and rulesets too. With <code>-git-store</code> the pushed repo backs the records: PRs get the real branch tips and a 422 for a missing branch, branches, compare and PR files come from git, and generating from a template copies its repo. The mock never advances a run on its own; your simulation moves it with a <code>PATCH</code>, so tests stay deterministic.</p>
       <p>Optional <code>-preset-spec</code> adds the GHES OpenAPI spec for all other endpoints, at the cost of a 12 MB download and about 160 MB of RAM once loaded.</p>
       <div class="code"><pre tabindex="0">mockapot -dir mocks -preset github</pre></div>
     </article>

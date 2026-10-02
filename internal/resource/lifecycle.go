@@ -14,7 +14,8 @@ package resource
 //	"listWhere":      {"path": ".github/workflows/{{workflow_id}}"}   keep items whose field equals the filled template
 //	"createStatus":   204                        answer a create with this status (204: no body)
 //	"valueMap":       {"event": {"APPROVE": "APPROVED"}}   a fromBody value stored as another
-//	"requireParent":  "/repos/{owner}/{repo}/pulls/{number}"  create is 404 unless an item with this path exists
+//	"requireParent":  "/repos/{owner}/{repo}/pulls/{number}"  create is 404 unless an item with this path (or one of a list) exists
+//	"seqIn":          "/repos/{owner}/{repo}/numbers"  the counter {seq} comes from (issues and pulls share numbers)
 //	"onPatch":        [{"when": {"state": "closed"}, "set": {"closed_at": "{{now}}"}}]
 //	"actions":        [{"method": "PUT", "path": "/merge", "require": {"state": "open"},
 //	                    "set": {"state": "closed", "merged": true, "merged_at": "{{now}}"},
@@ -85,8 +86,9 @@ func (r *Rule) compileLifecycle(known map[string]bool) error {
 		}
 		r.listIn = p
 	}
-	if r.RequireParent != "" {
-		p, err := compile(r.RequireParent)
+	r.parents = nil
+	for _, rp := range r.RequireParent {
+		p, err := compile(rp)
 		if err != nil {
 			return fmt.Errorf("resource %s requireParent: %w", r.Name, err)
 		}
@@ -95,7 +97,19 @@ func (r *Rule) compileLifecycle(known map[string]bool) error {
 				return fmt.Errorf("resource %s: requireParent var {%s} is unknown", r.Name, v)
 			}
 		}
-		r.parent = p
+		r.parents = append(r.parents, p)
+	}
+	if r.SeqIn != "" {
+		p, err := compile(r.SeqIn)
+		if err != nil {
+			return fmt.Errorf("resource %s seqIn: %w", r.Name, err)
+		}
+		for _, v := range p.vars {
+			if !known[v] || v == "seq" || v == "gid" {
+				return fmt.Errorf("resource %s: seqIn var {%s} is unknown", r.Name, v)
+			}
+		}
+		r.seqIn = p
 	}
 	for v := range r.ValueMap {
 		if _, ok := r.FromBody[v]; !ok {
@@ -257,6 +271,92 @@ func (rule *Rule) patched(obj, in map[string]any, vars map[string]string) {
 			}
 		}
 	}
+}
+
+// seqKey is the counter {seq} comes from: seqIn when set (issues and pulls
+// share numbers per repo), else the list the item goes into.
+func (r *Rule) seqKey(vars map[string]string) string {
+	if r.seqIn != nil {
+		return r.seqIn.fill(vars)
+	}
+	return r.listKey(vars)
+}
+
+// gidKey counts {{gid}}: ids unique in the whole store, as GitHub's are.
+const gidKey = "\x00gid"
+
+// Paths is one path or a list of them in JSON ("requireParent": "/a" or ["/a", "/b"]).
+type Paths []string
+
+func (p *Paths) UnmarshalJSON(b []byte) error {
+	var one string
+	if json.Unmarshal(b, &one) == nil {
+		*p = Paths{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return fmt.Errorf("a path or a list of paths: %w", err)
+	}
+	*p = many
+	return nil
+}
+
+func (p Paths) MarshalJSON() ([]byte, error) {
+	if len(p) == 1 {
+		return json.Marshal(p[0])
+	}
+	return json.Marshal([]string(p))
+}
+
+func (s *Store) anyParent(rule *Rule, vars map[string]string) bool {
+	for _, p := range rule.parents {
+		if s.parentExists(p.fill(vars)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Get returns a copy of the item at path, under any rule.
+func (s *Store) Get(path string) (map[string]any, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.items {
+		if obj, ok := m[path]; ok {
+			return clone(obj).(map[string]any), true
+		}
+	}
+	return nil, false
+}
+
+// Patch sets fields of the item at path and returns a copy of it.
+func (s *Store) Patch(path string, fields map[string]any) (map[string]any, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.items {
+		if obj, ok := m[path]; ok {
+			for k, v := range fields {
+				obj[k] = clone(v)
+			}
+			s.save()
+			return clone(obj).(map[string]any), true
+		}
+	}
+	return nil, false
+}
+
+// Items lists copies of a rule's items in a list (collection path), oldest first.
+func (s *Store) Items(rule, list string) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []map[string]any{}
+	for _, e := range s.order[rule] {
+		if obj, ok := s.items[rule][e.Key]; ok && e.Coll == list {
+			out = append(out, clone(obj).(map[string]any))
+		}
+	}
+	return out
 }
 
 // parentExists: an item with this path exists under any rule.

@@ -22,7 +22,7 @@
         "status": "422"
       },
       "defaults": {
-        "id": "{{seq}}",
+        "id": "{{gid}}",
         "node_id": "R_mock{{seq}}",
         "full_name": "{{owner}}/{{name}}",
         "private": true,
@@ -63,7 +63,7 @@
         "base": ":"
       },
       "defaults": {
-        "id": "{{seq}}",
+        "id": "{{gid}}",
         "number": "{{seq}}",
         "state": "open",
         "draft": false,
@@ -89,7 +89,8 @@
         "updated_at": "{{now}}",
         "merged_at": null,
         "closed_at": null,
-        "merge_commit_sha": null
+        "merge_commit_sha": null,
+        "labels": []
       },
       "filters": {
         "state": "state",
@@ -153,7 +154,8 @@
           "requireMessage": "Not Found",
           "status": 204
         }
-      ]
+      ],
+      "seqIn": "/api/v3/repos/{owner}/{repo}/numbers"
     },
     {
       "name": "github-repos-dotcom",
@@ -177,7 +179,7 @@
         "status": "422"
       },
       "defaults": {
-        "id": "{{seq}}",
+        "id": "{{gid}}",
         "node_id": "R_mock{{seq}}",
         "full_name": "{{owner}}/{{name}}",
         "private": true,
@@ -218,7 +220,7 @@
         "base": ":"
       },
       "defaults": {
-        "id": "{{seq}}",
+        "id": "{{gid}}",
         "number": "{{seq}}",
         "state": "open",
         "draft": false,
@@ -244,7 +246,8 @@
         "updated_at": "{{now}}",
         "merged_at": null,
         "closed_at": null,
-        "merge_commit_sha": null
+        "merge_commit_sha": null,
+        "labels": []
       },
       "filters": {
         "state": "state",
@@ -308,7 +311,8 @@
           "requireMessage": "Not Found",
           "status": 204
         }
-      ]
+      ],
+      "seqIn": "/repos/{owner}/{repo}/numbers"
     },
     {
       "name": "github-reviews",
@@ -1124,6 +1128,340 @@
       "filters": {
         "status": "status",
         "check_name": "name"
+      }
+    },
+    {
+      "name": "github-repos",
+      "collection": "/api/v3/repos/{template_owner}/{template_repo}/generate",
+      "item": "/api/v3/repos/{owner}/{name}",
+      "fromBody": {
+        "owner": "$.owner",
+        "name": "$.name"
+      },
+      "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "R_mock{{seq}}",
+        "full_name": "{{owner}}/{{name}}",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{name}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{name}}",
+        "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
+        "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
+        "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "pushed_at": "{{now}}",
+        "template_repository": {
+          "full_name": "{{template_owner}}/{{template_repo}}",
+          "name": "{{template_repo}}"
+        }
+      },
+      "listIn": "/api/v3/orgs/{owner}/repos"
+    },
+    {
+      "name": "github-issues",
+      "collection": "/api/v3/repos/{owner}/{repo}/issues",
+      "item": "/api/v3/repos/{owner}/{repo}/issues/{seq}",
+      "seqIn": "/api/v3/repos/{owner}/{repo}/numbers",
+      "fromBody": {
+        "title": "$.title"
+      },
+      "filters": {
+        "state": "state"
+      },
+      "filterDefaults": {
+        "state": "open"
+      },
+      "paginate": true,
+      "onPatch": [
+        {
+          "when": {
+            "state": "closed"
+          },
+          "set": {
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}"
+          }
+        },
+        {
+          "when": {
+            "state": "open"
+          },
+          "set": {
+            "closed_at": null,
+            "updated_at": "{{now}}"
+          }
+        }
+      ],
+      "defaults": {
+        "id": "{{gid}}",
+        "number": "{{seq}}",
+        "title": "{{title}}",
+        "body": null,
+        "state": "open",
+        "labels": [],
+        "assignees": [],
+        "comments": 0,
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "closed_at": null,
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/issues/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{seq}}"
+      }
+    },
+    {
+      "name": "github-issue-comments",
+      "collection": "/api/v3/repos/{owner}/{repo}/issues/{number}/comments",
+      "item": "/api/v3/repos/{owner}/{repo}/issues/comments/{gid}",
+      "requireParent": [
+        "/api/v3/repos/{owner}/{repo}/pulls/{number}",
+        "/api/v3/repos/{owner}/{repo}/issues/{number}"
+      ],
+      "fromBody": {
+        "body": "$.body"
+      },
+      "paginate": true,
+      "defaults": {
+        "id": "{{gid}}",
+        "body": "{{body}}",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "issue_url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/issues/{{number}}",
+        "url": "http://{{host}}/api/v3/repos/{{owner}}/{{repo}}/issues/comments/{{gid}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{number}}#issuecomment-{{gid}}"
+      }
+    },
+    {
+      "name": "github-rulesets",
+      "collection": "/api/v3/repos/{owner}/{repo}/rulesets",
+      "item": "/api/v3/repos/{owner}/{repo}/rulesets/{seq}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "name": "{{name}}",
+        "target": "branch",
+        "source_type": "Repository",
+        "source": "{{owner}}/{{repo}}",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "~DEFAULT_BRANCH"
+            ],
+            "exclude": []
+          }
+        },
+        "rules": [],
+        "bypass_actors": [],
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
+      }
+    },
+    {
+      "name": "github-repos-dotcom",
+      "collection": "/repos/{template_owner}/{template_repo}/generate",
+      "item": "/repos/{owner}/{name}",
+      "fromBody": {
+        "owner": "$.owner",
+        "name": "$.name"
+      },
+      "conflictStatus": 422,
+      "conflictBody": {
+        "message": "Repository creation failed.",
+        "errors": [
+          {
+            "resource": "Repository",
+            "code": "custom",
+            "field": "name",
+            "message": "name already exists on this account"
+          }
+        ],
+        "documentation_url": "https://docs.github.com/rest/repos/repos#create-an-organization-repository",
+        "status": "422"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "node_id": "R_mock{{seq}}",
+        "full_name": "{{owner}}/{{name}}",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "owner": {
+          "login": "{{owner}}",
+          "id": 1,
+          "type": "Organization"
+        },
+        "html_url": "http://{{host}}/{{owner}}/{{name}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{name}}",
+        "clone_url": "http://{{host}}/{{owner}}/{{name}}.git",
+        "git_url": "git://{{host}}/{{owner}}/{{name}}.git",
+        "ssh_url": "git@{{host}}:{{owner}}/{{name}}.git",
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "pushed_at": "{{now}}",
+        "template_repository": {
+          "full_name": "{{template_owner}}/{{template_repo}}",
+          "name": "{{template_repo}}"
+        }
+      },
+      "listIn": "/orgs/{owner}/repos"
+    },
+    {
+      "name": "github-issues-dotcom",
+      "collection": "/repos/{owner}/{repo}/issues",
+      "item": "/repos/{owner}/{repo}/issues/{seq}",
+      "seqIn": "/repos/{owner}/{repo}/numbers",
+      "fromBody": {
+        "title": "$.title"
+      },
+      "filters": {
+        "state": "state"
+      },
+      "filterDefaults": {
+        "state": "open"
+      },
+      "paginate": true,
+      "onPatch": [
+        {
+          "when": {
+            "state": "closed"
+          },
+          "set": {
+            "closed_at": "{{now}}",
+            "updated_at": "{{now}}"
+          }
+        },
+        {
+          "when": {
+            "state": "open"
+          },
+          "set": {
+            "closed_at": null,
+            "updated_at": "{{now}}"
+          }
+        }
+      ],
+      "defaults": {
+        "id": "{{gid}}",
+        "number": "{{seq}}",
+        "title": "{{title}}",
+        "body": null,
+        "state": "open",
+        "labels": [],
+        "assignees": [],
+        "comments": 0,
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "closed_at": null,
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/issues/{{seq}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{seq}}"
+      }
+    },
+    {
+      "name": "github-issue-comments-dotcom",
+      "collection": "/repos/{owner}/{repo}/issues/{number}/comments",
+      "item": "/repos/{owner}/{repo}/issues/comments/{gid}",
+      "requireParent": [
+        "/repos/{owner}/{repo}/pulls/{number}",
+        "/repos/{owner}/{repo}/issues/{number}"
+      ],
+      "fromBody": {
+        "body": "$.body"
+      },
+      "paginate": true,
+      "defaults": {
+        "id": "{{gid}}",
+        "body": "{{body}}",
+        "user": {
+          "login": "mockapot",
+          "id": 1,
+          "type": "Bot"
+        },
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}",
+        "issue_url": "http://{{host}}/repos/{{owner}}/{{repo}}/issues/{{number}}",
+        "url": "http://{{host}}/repos/{{owner}}/{{repo}}/issues/comments/{{gid}}",
+        "html_url": "http://{{host}}/{{owner}}/{{repo}}/issues/{{number}}#issuecomment-{{gid}}"
+      }
+    },
+    {
+      "name": "github-rulesets-dotcom",
+      "collection": "/repos/{owner}/{repo}/rulesets",
+      "item": "/repos/{owner}/{repo}/rulesets/{seq}",
+      "fromBody": {
+        "name": "$.name"
+      },
+      "defaults": {
+        "id": "{{gid}}",
+        "name": "{{name}}",
+        "target": "branch",
+        "source_type": "Repository",
+        "source": "{{owner}}/{{repo}}",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "~DEFAULT_BRANCH"
+            ],
+            "exclude": []
+          }
+        },
+        "rules": [],
+        "bypass_actors": [],
+        "created_at": "{{now}}",
+        "updated_at": "{{now}}"
       }
     }
   ]

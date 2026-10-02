@@ -67,11 +67,13 @@ type Rule struct {
 	ListWhere      map[string]string            `json:"listWhere,omitempty"`
 	CreateStatus   int                          `json:"createStatus,omitempty"`
 	ValueMap       map[string]map[string]string `json:"valueMap,omitempty"`
-	RequireParent  string                       `json:"requireParent,omitempty"`
+	RequireParent  Paths                        `json:"requireParent,omitempty"`
+	SeqIn          string                       `json:"seqIn,omitempty"`
 	OnPatch        []Change                     `json:"onPatch,omitempty"`
 	Actions        []Action                     `json:"actions,omitempty"`
 
-	coll, item, listIn, parent *pattern
+	coll, item, listIn, seqIn *pattern
+	parents                   []*pattern
 }
 
 // entry remembers where an item was created, so a list of /orgs/a/projects
@@ -149,7 +151,7 @@ func (r *Rule) compile() error {
 	if r.item, err = compile(r.Item); err != nil {
 		return err
 	}
-	known := map[string]bool{"seq": true} // {seq} in item = the create counter (PR numbers)
+	known := map[string]bool{"seq": true, "gid": true} // {seq}: the create counter (PR numbers); {gid}: a store-wide id
 	for _, v := range r.coll.vars {
 		known[v] = true
 	}
@@ -324,12 +326,14 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 			vars[v] = m
 		}
 	}
-	if rule.parent != nil && !s.parentExists(rule.parent.fill(vars)) {
-		return Result{Status: 404, Rule: rule.Name, Body: errBody("Not Found"), Note: "no parent " + rule.parent.fill(vars)}
+	if len(rule.parents) > 0 && !s.anyParent(rule, vars) {
+		return Result{Status: 404, Rule: rule.Name, Body: errBody("Not Found"), Note: "no parent " + rule.parents[0].fill(vars)}
 	}
 	coll := rule.listKey(vars)
-	n := s.seqs[coll] + 1
+	seqKey := rule.seqKey(vars)
+	n := s.seqs[seqKey] + 1
 	vars["seq"] = strconv.Itoa(n)
+	vars["gid"] = strconv.Itoa(s.seqs[gidKey] + 1)
 	key := rule.item.fill(vars)
 	if s.items[rule.Name] == nil {
 		s.items[rule.Name] = map[string]map[string]any{}
@@ -345,7 +349,8 @@ func (s *Store) create(rule *Rule, vars map[string]string, body []byte) Result {
 		}
 		return Result{Status: st, Rule: rule.Name, Body: body, Note: "exists " + key}
 	}
-	s.seqs[coll] = n
+	s.seqs[seqKey] = n
+	s.seqs[gidKey]++
 	obj := s.defaults(rule, vars, n)
 	overlay(obj, in)
 	s.items[rule.Name][key] = obj
@@ -391,8 +396,10 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 				s.items[rule.Name] = map[string]map[string]any{}
 			}
 			coll := rule.listKey(vars)
-			s.seqs[coll]++
-			obj, status = s.defaults(rule, vars, s.seqs[coll]), http.StatusCreated
+			s.seqs[rule.seqKey(vars)]++
+			s.seqs[gidKey]++
+			vars["gid"] = strconv.Itoa(s.seqs[gidKey])
+			obj, status = s.defaults(rule, vars, s.seqs[rule.seqKey(vars)]), http.StatusCreated
 			s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 		}
 		overlay(obj, in)
@@ -425,6 +432,11 @@ func render(v any, vars map[string]string, seq int, item map[string]any) any {
 	case string:
 		if t == "{{seq}}" && seq > 0 {
 			return seq
+		}
+		if t == "{{gid}}" {
+			if n, err := strconv.Atoi(vars["gid"]); err == nil {
+				return n
+			}
 		}
 		if m := placeholder.FindStringSubmatch(t); m != nil && m[0] == t && strings.HasPrefix(m[1], "item.") && m[2] == "" {
 			if x, ok := field(item, strings.TrimPrefix(m[1], "item.")); ok {

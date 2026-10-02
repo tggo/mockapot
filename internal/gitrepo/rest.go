@@ -14,6 +14,7 @@ package gitrepo
 //	GET   .../git/commits/<sha>
 //	GET   .../commits?sha=<ref>       newest first, per_page (default 30)
 //	GET   .../contents/<path>?ref=    file (base64) or directory listing
+//	GET   .../branches[/<b>], .../compare/<base>...<head>   (github.go)
 //
 // "..." is /repos/{owner}/{repo}, with or without the GHES /api/v3 prefix.
 // Each call runs git commands on <root>/<owner>/<repo>.git; a write to a repo
@@ -35,7 +36,7 @@ import (
 	"time"
 )
 
-var restRoute = regexp.MustCompile(`^(/api/v3)?/repos/([^/]+)/([^/]+)/(git/blobs|git/trees|git/commits|git/refs|git/ref|commits|contents)(/.*)?$`)
+var restRoute = regexp.MustCompile(`^(/api/v3)?/repos/([^/]+)/([^/]+)/(git/blobs|git/trees|git/commits|git/refs|git/ref|commits|contents|branches|compare)(/.*)?$`)
 
 // RESTResult is one answer: status and a JSON-able body.
 type RESTResult struct {
@@ -51,7 +52,9 @@ func (h *Handler) REST(r *http.Request, body []byte) (res RESTResult, ok bool) {
 		return RESTResult{}, false
 	}
 	m := restRoute.FindStringSubmatch(r.URL.Path)
-	if m == nil || strings.Contains(r.URL.Path, "..") {
+	// ".." never reaches a file path; compare's "base...head" is two revs,
+	// each checked by object() like any other ref.
+	if m == nil || strings.Contains(r.URL.Path, "..") && m[4] != "compare" {
 		return RESTResult{}, false
 	}
 	owner, name, kind, rest := m[2], m[3], m[4], strings.TrimPrefix(m[5], "/")
@@ -101,6 +104,10 @@ func (h *Handler) REST(r *http.Request, body []byte) (res RESTResult, ok bool) {
 		return g.getCommit(rest), true
 	case method == http.MethodGet && kind == "commits" && rest == "":
 		return g.listCommits(r.URL.Query().Get("sha"), r.URL.Query().Get("per_page")), true
+	case method == http.MethodGet && kind == "branches" && !strings.HasSuffix(rest, "/protection"):
+		return g.branches(rest), true // .../protection is the preset's stub
+	case method == http.MethodGet && kind == "compare" && rest != "":
+		return g.compare(rest), true
 	case method == http.MethodGet && kind == "contents":
 		return g.contents(rest, r.URL.Query().Get("ref")), true
 	}

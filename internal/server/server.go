@@ -253,7 +253,13 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body []byte, out
 		return
 	}
 	if s.Res != nil {
-		if res, ok := s.Res.Handle(r, body); ok {
+		res, ok := s.githubBefore(r, body)
+		if !ok {
+			if res, ok = s.Res.Handle(r, body); ok {
+				s.githubAfter(r, body, &res)
+			}
+		}
+		if ok {
 			out.source, out.mapping, out.detail = "state", res.Rule, res.Note
 			out.preset = presetOf(res.Rule, "-")
 			if res.Body == nil {
