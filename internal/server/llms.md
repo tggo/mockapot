@@ -173,9 +173,9 @@ Lifecycle (all optional; the GitHub preset uses them for PRs, Actions runs, depl
 
 | Field | Does |
 |---|---|
-| `filters: {"state": "state"}` | `?state=open` keeps items whose `state` is `open`; `all` keeps all; dotted fields work (`"base": "base.ref"`) |
+| `filters: {"state": "state"}` | `?state=open` keeps items whose `state` is `open`; `all` keeps all; dotted fields work (`"base": "base.ref"`). A PATCH with `null` for a filtered field leaves it as it was |
 | `filterDefaults: {"state": "open"}` | value used when the query has none |
-| `paginate: true` | `?per_page=` (default 30, max 100) and `?page=` |
+| `paginate: true` | `?per_page=` (default 30, also for a bad value; max 100) and `?page=` |
 | `newestFirst: true` | last created first |
 | `listWrap: {"items": "workflow_runs", "count": "total_count"}` | list answered as an object; `count` is the total before paging |
 | `listIn: "/repos/{owner}/{repo}/actions/runs"` | the list an item is created into and a GET lists from, when that is not the request path (a dispatch creates a run; `/commits/{ref}/check-runs` lists check runs) |
@@ -187,7 +187,7 @@ Lifecycle (all optional; the GitHub preset uses them for PRs, Actions runs, depl
 | `onPatch: [{"when": {"state": "closed"}, "set": {"closed_at": "{{now}}"}}]` | extra fields a PATCH with those values sets |
 | `actions: [{"method": "PUT", "path": "/merge", ...}]` | endpoint under the item: `require` (else `requireStatus`, default 409, with `requireMessage`), `whenBody` (picks among actions on one path), `set`, `status` (default 200; 204 = no body), answer `respond` (template) or `respondField` (+ `wrap`) or the item |
 
-`{{gid}}` (also usable as `{gid}` in `item`) is an id unique in the whole store, like GitHub's ids; `{{seq}}` stays a per-list number. Templates in `defaults`, `set` and `respond` also take `{{item.a.b}}` (the item after `set`; keeps its JSON type when it is the whole value) and modifiers `{{workflow_id|stem|title}}` (`deploy-prod.yml` → `Deploy prod`; also `upper`, `lower`). Several rules with one name share items: add one with `POST $B/__admin/resources?mode=append`.
+`{{gid}}` (also usable as `{gid}` in `item`) is an id unique in the whole store, like GitHub's ids; `{{seq}}` stays a per-list number. Templates in `defaults`, `set` and `respond` also take `{{item.a.b}}` (in `respond`: the item after `set`; inside `set`: the item before it; keeps its JSON type when it is the whole value) and modifiers `{{workflow_id|stem|title}}` (`deploy-prod.yml` → `Deploy prod`; also `upper`, `lower`). Several rules with one name share items: add one with `POST $B/__admin/resources?mode=append`.
 
 ## Recipes
 

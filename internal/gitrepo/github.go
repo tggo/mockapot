@@ -97,11 +97,12 @@ func (x *Git) Files(base, head string) ([]map[string]any, error) {
 
 // diffFiles lists the files of a diff range with GitHub's fields.
 func (g *gitCall) diffFiles(rng, head string) ([]map[string]any, error) {
-	ns, err := g.git(nil, "diff", "--name-status", "--no-renames", rng)
+	// core.quotepath=false: non-ASCII names as they are, not "\303\251..."
+	ns, err := g.git(nil, "-c", "core.quotepath=false", "diff", "--name-status", "--no-renames", rng)
 	if err != nil {
 		return nil, err
 	}
-	num, err := g.git(nil, "diff", "--numstat", "--no-renames", rng)
+	num, err := g.git(nil, "-c", "core.quotepath=false", "diff", "--numstat", "--no-renames", rng)
 	if err != nil {
 		return nil, err
 	}

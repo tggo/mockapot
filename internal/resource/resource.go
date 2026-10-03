@@ -402,6 +402,13 @@ func (s *Store) onItem(rule *Rule, method, key string, vars map[string]string, b
 			obj, status = s.defaults(rule, vars, s.seqs[rule.seqKey(vars)]), http.StatusCreated
 			s.order[rule.Name] = append(s.order[rule.Name], entry{key, coll})
 		}
+		if method == http.MethodPatch {
+			for _, f := range rule.Filters { // a null state would hide the item from every filtered list
+				if v, ok := in[f]; ok && v == nil {
+					delete(in, f)
+				}
+			}
+		}
 		overlay(obj, in)
 		if method == http.MethodPatch {
 			rule.patched(obj, in, vars)
@@ -531,6 +538,13 @@ func (s *Store) loadState() {
 		s.seqs, s.items, s.order = st.Seqs, st.Items, st.Order
 		if s.seqs == nil {
 			s.seqs = map[string]int{}
+		}
+		if _, ok := s.seqs[gidKey]; !ok { // state from before {{gid}}: start above every create so far
+			sum := 0
+			for _, n := range s.seqs {
+				sum += n
+			}
+			s.seqs[gidKey] = sum
 		}
 		if s.order == nil {
 			s.order = map[string][]entry{}

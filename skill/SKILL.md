@@ -54,7 +54,7 @@ Base URL not configurable, or several APIs at once: `mockapot -dir mocks -proxy`
 | `DELETE $B/__admin/mappings/{file}` | delete a stub file |
 | `POST $B/__admin/reload` | re-read `mappings/` and `resources.json` after editing files by hand |
 | `GET $B/__admin/resources` | resource rules + every item created so far |
-| `POST $B/__admin/resources` | add or replace (by name) a resource rule |
+| `POST $B/__admin/resources[?mode=]` | add a resource rule; a taken name is 409 unless `?mode=replace` or `?mode=append` (another route to the same items) |
 | `DELETE $B/__admin/resources` | forget created items (rules stay) |
 | `PUT $B/__admin/config` `{"llm":true,"hint":"…"}` | toggle LLM / change hint at runtime (409 if no key) |
 

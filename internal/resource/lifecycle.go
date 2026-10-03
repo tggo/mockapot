@@ -22,7 +22,7 @@ package resource
 //	                    "respond": {"merged": true, "sha": "{{item.merge_commit_sha}}"}}]
 //
 // Templates in set/respond/defaults take {{var}} (path and body vars),
-// {{now}}, {{uuid}}, {{sha}}, {{seq}}, {{item.a.b}} (the item after set) and
+// {{now}}, {{uuid}}, {{sha}}, {{seq}}, {{gid}}, {{item.a.b}} (in respond the item after set, in set the item before it) and
 // modifiers: {{workflow_id|stem|title}} turns "deploy-prod.yml" into "Deploy prod".
 
 import (
@@ -346,6 +346,21 @@ func (s *Store) Patch(path string, fields map[string]any) (map[string]any, bool)
 	return nil, false
 }
 
+// Update runs fn on the item at path under the store lock (a read-modify-
+// write that no other request can interleave) and returns a copy after it.
+func (s *Store) Update(path string, fn func(obj map[string]any)) (map[string]any, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.items {
+		if obj, ok := m[path]; ok {
+			fn(obj)
+			s.save()
+			return clone(obj).(map[string]any), true
+		}
+	}
+	return nil, false
+}
+
 // Items lists copies of a rule's items in a list (collection path), oldest first.
 func (s *Store) Items(rule, list string) []map[string]any {
 	s.mu.Lock()
@@ -421,10 +436,10 @@ func field(m map[string]any, path string) (any, bool) {
 
 func atoiIn(s string, def, lo, hi int) int {
 	n, err := strconv.Atoi(s)
-	if err != nil {
-		return def
+	if err != nil || n < lo {
+		return def // GitHub treats a bad per_page or page as absent
 	}
-	return max(lo, min(n, hi))
+	return min(n, hi)
 }
 
 // modify applies template modifiers: stem ("dir/deploy-prod.yml" →

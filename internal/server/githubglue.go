@@ -56,6 +56,11 @@ func parseGH(r *http.Request) (ghReq, bool) {
 	return ghReq{m[1], m[2], m[3], m[4]}, true
 }
 
+// ghName: what GitHub allows in an owner or repo name ("." and ".." are not names).
+var ghName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
+
+func hasKey(m map[string]any, k string) bool { _, ok := m[k]; return ok }
+
 var (
 	reDispatch = regexp.MustCompile(`^/actions/workflows/([^/]+)/dispatches$`)
 	rePRFiles  = regexp.MustCompile(`^/pulls/(\d+)/files$`)
@@ -88,10 +93,14 @@ func (s *Server) githubBefore(r *http.Request, body []byte) (resource.Result, bo
 				return ghInvalid("PullRequest", f, "invalid"), true
 			}
 		}
+	case r.Method == http.MethodPatch && q.rest == "" && in != nil && in["default_branch"] == nil && hasKey(in, "default_branch"):
+		return ghInvalid("Repository", "default_branch", "invalid"), true // null would leave the repo without one
 	case r.Method == http.MethodPatch && q.rest == "" && g != nil && str("default_branch") != "":
 		if _, ok := g.Tip(str("default_branch")); !ok {
 			return ghInvalid("Repository", "default_branch", "invalid"), true
 		}
+	case r.Method == http.MethodPost && q.rest == "/generate" && (!ghName.MatchString(str("owner")) || !ghName.MatchString(str("name"))):
+		return ghInvalid("Repository", "name", "invalid"), true
 	case r.Method == http.MethodPost && reDispatch.MatchString(q.rest) && g != nil:
 		file := reDispatch.FindStringSubmatch(q.rest)[1]
 		ref := str("ref")
@@ -128,10 +137,26 @@ func (s *Server) githubBefore(r *http.Request, body []byte) (resource.Result, bo
 // generated repo's git contents.
 func (s *Server) githubAfter(r *http.Request, body []byte, res *resource.Result) {
 	q, ok := parseGH(r)
-	if !ok || r.Method != http.MethodPost || res.Status != http.StatusCreated || !s.githubOn() {
+	if !ok || !s.githubOn() {
 		return
 	}
 	obj, _ := res.Body.(map[string]any)
+	if r.Method == http.MethodPatch && q.rest == "" && res.Status == 200 && obj != nil {
+		// HEAD follows the record, so ~DEFAULT_BRANCH rules and dispatches see the new default
+		if g := s.Git.Repo(q.owner, q.repo); g != nil {
+			if b, _ := obj["default_branch"].(string); b != "" {
+				g.SetDefault(b)
+			}
+		}
+		return
+	}
+	if r.Method == http.MethodPost && reDispatch.MatchString(q.rest) && res.Status == http.StatusNoContent {
+		s.ghDispatchSHA(q, body) // the run the dispatch made gets the ref's real tip
+		return
+	}
+	if r.Method != http.MethodPost || res.Status != http.StatusCreated {
+		return
+	}
 	switch {
 	case q.rest == "/pulls" && obj != nil:
 		g := s.Git.Repo(q.owner, q.repo)
@@ -171,78 +196,98 @@ func (s *Server) githubAfter(r *http.Request, body []byte, res *resource.Result)
 	}
 }
 
-// ghLabels keeps labels on the PR or issue record ("labels": [...]).
+func (s *Server) ghDispatchSHA(q ghReq, body []byte) {
+	g := s.Git.Repo(q.owner, q.repo)
+	if g == nil {
+		return
+	}
+	var in struct{ Ref string }
+	json.Unmarshal(body, &in)
+	sha, ok := g.Tip(strings.TrimPrefix(in.Ref, "refs/heads/"))
+	if !ok {
+		return
+	}
+	runs := s.Res.Items("github-runs"+ghSuffix(q.prefix), q.path("/actions/runs"))
+	if len(runs) == 0 {
+		return
+	}
+	last := runs[len(runs)-1]
+	s.Res.Patch(q.path(fmt.Sprintf("/actions/runs/%v", last["id"])), map[string]any{"head_sha": sha})
+}
+
+// ghLabels keeps labels on the PR or issue record ("labels": [...]). A
+// change runs under the store lock, so two label calls never lose one.
 func (s *Server) ghLabels(r *http.Request, q ghReq, in map[string]any, body []byte) resource.Result {
 	m := reLabels.FindStringSubmatch(q.rest)
 	n, one := m[1], m[2]
 	key := q.path("/pulls/" + n)
-	item, ok := s.Res.Get(key)
-	if !ok {
+	if _, ok := s.Res.Get(key); !ok {
 		key = q.path("/issues/" + n)
-		if item, ok = s.Res.Get(key); !ok {
+		if _, ok := s.Res.Get(key); !ok {
 			return ghNotFound("no issue or pull " + n)
 		}
 	}
-	names := []string{}
-	if cur, _ := item["labels"].([]any); cur != nil {
-		for _, l := range cur {
-			if lm, _ := l.(map[string]any); lm != nil {
-				names = append(names, fmt.Sprint(lm["name"]))
-			}
-		}
+	asked := labelNames(in, body)
+	label := func(x string) any {
+		return map[string]any{"name": x, "color": "ededed", "default": false, "url": "http://" + r.Host + q.path("/labels/"+x)}
 	}
-	asked := func() []string { // {"labels": ["a"]}, ["a"] or {"labels": [{"name": "a"}]}
-		var raw any = in["labels"]
-		if raw == nil {
-			var arr []any
-			json.Unmarshal(body, &arr)
-			raw = arr
-		}
-		out := []string{}
-		list, _ := raw.([]any)
-		for _, v := range list {
-			switch t := v.(type) {
-			case string:
-				out = append(out, t)
-			case map[string]any:
-				out = append(out, fmt.Sprint(t["name"]))
+	var (
+		labels  = []any{}
+		missing bool
+	)
+	apply := func(obj map[string]any) {
+		names := []string{}
+		if cur, _ := obj["labels"].([]any); cur != nil {
+			for _, l := range cur {
+				if lm, _ := l.(map[string]any); lm != nil {
+					if nm, _ := lm["name"].(string); nm != "" {
+						names = append(names, nm)
+					}
+				}
 			}
 		}
-		return out
+		switch {
+		case r.Method == http.MethodPost && one == "":
+			for _, a := range asked {
+				if !contains(names, a) {
+					names = append(names, a)
+				}
+			}
+		case r.Method == http.MethodPut && one == "":
+			names = asked
+		case r.Method == http.MethodDelete && one == "":
+			names = nil
+		case r.Method == http.MethodDelete:
+			if !contains(names, one) {
+				missing = true
+				return
+			}
+			kept := []string{}
+			for _, x := range names {
+				if x != one {
+					kept = append(kept, x)
+				}
+			}
+			names = kept
+		}
+		for _, x := range names {
+			labels = append(labels, label(x))
+		}
+		if r.Method != http.MethodGet {
+			obj["labels"] = labels
+		}
 	}
 	switch {
-	case r.Method == http.MethodGet && one == "":
-	case r.Method == http.MethodPost && one == "":
-		for _, a := range asked() {
-			if !contains(names, a) {
-				names = append(names, a)
-			}
-		}
-	case r.Method == http.MethodPut && one == "":
-		names = asked()
-	case r.Method == http.MethodDelete && one == "":
-		names = nil
-	case r.Method == http.MethodDelete:
-		if !contains(names, one) {
-			return ghNotFound("Label does not exist")
-		}
-		kept := []string{}
-		for _, x := range names {
-			if x != one {
-				kept = append(kept, x)
-			}
-		}
-		names = kept
+	case r.Method == http.MethodGet && one == "", r.Method == http.MethodPost && one == "",
+		r.Method == http.MethodPut && one == "", r.Method == http.MethodDelete:
 	default:
 		return resource.Result{Status: 405, Body: map[string]string{"message": "Method Not Allowed"}, Rule: "github-glue"}
 	}
-	labels := []any{}
-	for _, x := range names {
-		labels = append(labels, map[string]any{"name": x, "color": "ededed", "default": false,
-			"url": "http://" + r.Host + q.path("/labels/"+x)})
+	if _, ok := s.Res.Update(key, apply); !ok {
+		return ghNotFound("no issue or pull " + n)
 	}
-	if r.Method != http.MethodGet {
-		s.Res.Patch(key, map[string]any{"labels": labels})
+	if missing {
+		return ghNotFound("Label does not exist")
 	}
 	if r.Method == http.MethodDelete && one == "" {
 		return resource.Result{Status: 204, Rule: "github-glue", Note: "labels cleared " + key}
@@ -250,16 +295,45 @@ func (s *Server) ghLabels(r *http.Request, q ghReq, in map[string]any, body []by
 	return resource.Result{Status: 200, Body: labels, Rule: "github-glue", Note: fmt.Sprintf("%d labels on %s", len(labels), key)}
 }
 
+// labelNames reads {"labels": ["a"]}, {"labels": "a"}, ["a"] or
+// {"labels": [{"name": "a"}]}; empty or non-string names are skipped.
+func labelNames(in map[string]any, body []byte) []string {
+	var raw any = in["labels"]
+	if raw == nil {
+		var arr []any
+		json.Unmarshal(body, &arr)
+		raw = arr
+	}
+	if one, ok := raw.(string); ok {
+		raw = []any{one}
+	}
+	out := []string{}
+	list, _ := raw.([]any)
+	for _, v := range list {
+		name := ""
+		switch t := v.(type) {
+		case string:
+			name = t
+		case map[string]any:
+			name, _ = t["name"].(string)
+		}
+		if name = strings.TrimSpace(name); name != "" && !contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // ghBranchRules: GitHub's "rules for a branch", from the rulesets rule.
 func (s *Server) ghBranchRules(q ghReq, branch string, g *gitrepo.Git) resource.Result {
 	def := "main"
-	if repo, ok := s.Res.Get(q.path("")); ok {
+	if g != nil {
+		def = g.Default()
+	}
+	if repo, ok := s.Res.Get(q.path("")); ok { // the record is what PATCH changed
 		if d, _ := repo["default_branch"].(string); d != "" {
 			def = d
 		}
-	}
-	if g != nil {
-		def = g.Default()
 	}
 	sets := s.Res.Items("github-rulesets"+ghSuffix(q.prefix), q.path("/rulesets"))
 	out := []any{}
